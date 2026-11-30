@@ -9,6 +9,7 @@ on:
 jobs:
   build-and-distribute:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
       - name: Checkout del repositorio
@@ -30,7 +31,7 @@ jobs:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --no-daemon --console=plain
 
       - name: Subir APK a Firebase App Distribution
         uses: wzieba/Firebase-Distribution-Github-Action@v1
