@@ -1,5 +1,10 @@
 package com.example.paseape
 
+import android.app.Activity
+import android.content.Intent
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -56,18 +61,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.example.paseape.data.model.SolicitudPaseoResDto
 import com.example.paseape.ui.theme.BackgroundOffWhite
 import com.example.paseape.ui.theme.PrimaryDark
 import com.example.paseape.ui.theme.PrimaryOrange
+import kotlinx.coroutines.delay
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDateTime
-import java.time.ZoneOffset
+import java.time.ZoneId
 import java.util.Locale
 
 private val TextoGris = Color(0xFF64748B)
@@ -82,6 +92,9 @@ private val TextoEnCurso = Color(0xFF1565C0)
 private val FondoRechazada = Color(0xFFFDECEA)
 private val FondoFinalizada = Color(0xFFF1F5F9)
 
+/** Cada cuánto se refresca sola la pestaña Inmediatos mientras está visible. */
+private const val INTERVALO_REFRESCO_INMEDIATOS = 10_000L
+
 /**
  * Bandeja "Gestión de Paseos" del paseador: 4 pestañas con contadores sobre los
  * endpoints existentes de `paseador/solicitudes`.
@@ -95,15 +108,41 @@ fun BandejaPaseadorScreen(
     val uiState by viewModel.uiState.collectAsState()
     val accionesEnCurso by viewModel.accionesEnCurso.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
+
+    val detalleLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { resultado ->
+        if (resultado.resultCode == Activity.RESULT_OK) {
+            viewModel.refrescarTodo()
+        }
+    }
 
     var tabActivo by remember { mutableStateOf(TabPaseos.INMEDIATOS) }
     var solicitudDescartar by remember { mutableStateOf<SolicitudPaseoResDto?>(null) }
     var solicitudRechazar by remember { mutableStateOf<SolicitudPaseoResDto?>(null) }
     var motivoRechazo by remember { mutableStateOf("") }
     var solicitudCancelar by remember { mutableStateOf<SolicitudPaseoResDto?>(null) }
+    var solicitudTomar by remember { mutableStateOf<SolicitudPaseoResDto?>(null) }
 
+    // Al abrir la pestaña "Paseos" se refresca, igual que el perfil al abrir la suya.
     LaunchedEffect(token) {
-        viewModel.cargar(token)
+        viewModel.refrescarAlAbrir(token)
+    }
+
+    // Las solicitudes inmediatas caducan en 5 minutos: mientras la pestaña
+    // "Inmediatos" está visible y la app en primer plano, se refresca sola cada
+    // 10 s. Al cambiar de pestaña o salir de la app el ciclo se detiene.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(tabActivo, lifecycleOwner) {
+        if (tabActivo != TabPaseos.INMEDIATOS) return@LaunchedEffect
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            viewModel.refrescarInmediatos()
+            while (true) {
+                delay(INTERVALO_REFRESCO_INMEDIATOS)
+                viewModel.refrescarInmediatos()
+            }
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -117,6 +156,29 @@ fun BandejaPaseadorScreen(
             if (reintentar != null && resultado == SnackbarResult.ActionPerformed) {
                 reintentar()
             }
+        }
+    }
+
+    // Al iniciar un paseo desde la bandeja se abre directamente "Paseo Activo".
+    LaunchedEffect(Unit) {
+        viewModel.paseoIniciado.collect { uuid ->
+            detalleLauncher.launch(
+                Intent(context, PaseoActivoPaseadorActivity::class.java).apply {
+                    putExtra(PaseoActivoPaseadorActivity.EXTRA_SOLICITUD_UUID, uuid)
+                }
+            )
+        }
+    }
+
+    // Al tomar un paseo inmediato con la opción "Después" se abre su detalle,
+    // donde el paseador pulsa "Iniciar paseo" cuando esté con la mascota.
+    LaunchedEffect(Unit) {
+        viewModel.paseoTomado.collect { uuid ->
+            detalleLauncher.launch(
+                Intent(context, SolicitudDetallePaseadorActivity::class.java).apply {
+                    putExtra(SolicitudDetallePaseadorActivity.EXTRA_SOLICITUD_UUID, uuid)
+                }
+            )
         }
     }
 
@@ -192,7 +254,7 @@ fun BandejaPaseadorScreen(
                                 val uuid = solicitud.uuid
                                 if (uuid != null) {
                                     when (tabActivo) {
-                                        TabPaseos.INMEDIATOS -> viewModel.tomarInmediata(uuid)
+                                        TabPaseos.INMEDIATOS -> solicitudTomar = solicitud
                                         TabPaseos.MIS_PASEOS -> viewModel.aceptarProgramada(uuid)
                                         TabPaseos.EN_CURSO,
                                         TabPaseos.HISTORIAL -> Unit
@@ -219,12 +281,104 @@ fun BandejaPaseadorScreen(
                                     TabPaseos.EN_CURSO,
                                     TabPaseos.HISTORIAL -> Unit
                                 }
+                            },
+                            onDetalle = { solicitud ->
+                                val uuid = solicitud.uuid?.trim()
+                                if (uuid.isNullOrBlank()) {
+                                    Toast.makeText(
+                                        context,
+                                        "No se pudo abrir la solicitud.",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                } else {
+                                    val intent = when {
+                                        tabActivo == TabPaseos.EN_CURSO -> Intent(
+                                            context,
+                                            PaseoActivoPaseadorActivity::class.java
+                                        ).apply {
+                                            putExtra(
+                                                PaseoActivoPaseadorActivity.EXTRA_SOLICITUD_UUID,
+                                                uuid
+                                            )
+                                        }
+
+                                        solicitud.estadoId ==
+                                            BandejaPaseadorViewModel.ESTADO_FINALIZADA -> Intent(
+                                            context,
+                                            PaseoResumenPaseadorActivity::class.java
+                                        ).apply {
+                                            putExtra(
+                                                PaseoResumenPaseadorActivity.EXTRA_SOLICITUD_UUID,
+                                                uuid
+                                            )
+                                        }
+
+                                        else -> Intent(
+                                            context,
+                                            SolicitudDetallePaseadorActivity::class.java
+                                        ).apply {
+                                            putExtra(
+                                                SolicitudDetallePaseadorActivity.EXTRA_SOLICITUD_UUID,
+                                                uuid
+                                            )
+                                        }
+                                    }
+                                    detalleLauncher.launch(intent)
+                                }
                             }
                         )
                     }
                 }
             }
         }
+    }
+
+    solicitudTomar?.let { solicitud ->
+        AlertDialog(
+            onDismissRequest = { solicitudTomar = null },
+            title = {
+                Text(
+                    text = "¿Iniciar el paseo ahora?",
+                    fontWeight = FontWeight.Bold,
+                    color = PrimaryDark
+                )
+            },
+            text = {
+                Text(
+                    text = "Al tomar la solicitud puedes arrancar el reloj del paseo " +
+                        "en este momento o dejarlo para más tarde. Con \"Después\" el " +
+                        "paseo queda en Mis paseos y se abre su detalle para iniciarlo " +
+                        "cuando estés con la mascota.",
+                    fontSize = 14.sp,
+                    color = TextoGris
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        solicitud.uuid?.let { viewModel.tomarInmediata(it, iniciarAhora = true) }
+                        solicitudTomar = null
+                    },
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = PrimaryOrange
+                    )
+                ) {
+                    Text("Iniciar ahora", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        solicitud.uuid?.let { viewModel.tomarInmediata(it, iniciarAhora = false) }
+                        solicitudTomar = null
+                    }
+                ) {
+                    Text("Después", color = PrimaryDark)
+                }
+            },
+            containerColor = Color.White,
+            shape = RoundedCornerShape(20.dp)
+        )
     }
 
     solicitudDescartar?.let { solicitud ->
@@ -509,7 +663,8 @@ private fun PaseosTabContent(
     onAceptar: (SolicitudPaseoResDto) -> Unit,
     onIniciar: (SolicitudPaseoResDto) -> Unit,
     onCancelar: (SolicitudPaseoResDto) -> Unit,
-    onSecundario: (SolicitudPaseoResDto) -> Unit
+    onSecundario: (SolicitudPaseoResDto) -> Unit,
+    onDetalle: (SolicitudPaseoResDto) -> Unit
 ) {
     if (data == null || (data.cargando && data.items.isEmpty() && data.error == null)) {
         Box(
@@ -566,7 +721,8 @@ private fun PaseosTabContent(
                 onAceptar = { onAceptar(solicitud) },
                 onIniciar = { onIniciar(solicitud) },
                 onCancelar = { onCancelar(solicitud) },
-                onSecundario = { onSecundario(solicitud) }
+                onSecundario = { onSecundario(solicitud) },
+                onDetalle = { onDetalle(solicitud) }
             )
         }
 
@@ -639,7 +795,8 @@ private fun SolicitudPaseoCard(
     onAceptar: () -> Unit,
     onIniciar: () -> Unit,
     onCancelar: () -> Unit,
-    onSecundario: () -> Unit
+    onSecundario: () -> Unit,
+    onDetalle: () -> Unit
 ) {
     val mascotas = solicitud.mascotas.orEmpty()
     val mascota = mascotas.firstOrNull()
@@ -681,7 +838,20 @@ private fun SolicitudPaseoCard(
     }
 
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (estado == BandejaPaseadorViewModel.ESTADO_PENDIENTE ||
+                    estado == BandejaPaseadorViewModel.ESTADO_ACEPTADA ||
+                    estado == BandejaPaseadorViewModel.ESTADO_BUSCANDO ||
+                    estado == BandejaPaseadorViewModel.ESTADO_EN_CURSO ||
+                    estado == BandejaPaseadorViewModel.ESTADO_FINALIZADA
+                ) {
+                    Modifier.clickable(onClick = onDetalle)
+                } else {
+                    Modifier
+                }
+            ),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
@@ -1102,17 +1272,20 @@ private fun textoVigencia(solicitud: SolicitudPaseoResDto): String {
     }
 }
 
+/** Zona en la que el backend entrega `creado_el`; se usa para medir la antigüedad. */
+private val ZONA_LIMA_BANDEJA = ZoneId.of("America/Lima")
+
 /**
- * "Solicitado hace X min" a partir de `creado_el`.
- * El backend guarda `creado_el` en UTC, así que se compara contra UTC para no
- * desfasar el resultado con la hora local del dispositivo.
+ * "Solicitado hace X min" a partir de `creado_el`, comparando contra la hora
+ * que entrega el backend (hora de Lima).
  */
 private fun tiempoDesdeCreacion(creadoEl: String?): String {
     val texto = creadoEl?.trim()
     if (texto.isNullOrBlank()) return "Solicitud inmediata"
 
-    val creado = runCatching { LocalDateTime.parse(texto).toInstant(ZoneOffset.UTC) }.getOrNull()
-        ?: return "Solicitud inmediata"
+    val creado = runCatching {
+        LocalDateTime.parse(texto).atZone(ZONA_LIMA_BANDEJA).toInstant()
+    }.getOrNull() ?: return "Solicitud inmediata"
     val minutos = runCatching {
         Duration.between(creado, Instant.now()).toMinutes()
     }.getOrNull() ?: return "Solicitud inmediata"

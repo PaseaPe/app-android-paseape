@@ -18,7 +18,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Menu
@@ -33,7 +32,6 @@ import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
@@ -86,6 +84,12 @@ fun WalkerDashboardScreen(
     val uiState by viewModel.uiState.collectAsState()
     val distritos by viewModel.distritos.collectAsState()
     val isOperationLoading by viewModel.isOperationLoading.collectAsState()
+    val isDocumentLoading by viewModel.isDocumentLoading.collectAsState()
+    val uploadProgress by viewModel.uploadProgress.collectAsState()
+    val documentError by viewModel.documentError.collectAsState()
+    val isFotoLoading by viewModel.isFotoLoading.collectAsState()
+    val fotoProgress by viewModel.fotoProgress.collectAsState()
+    val fotoError by viewModel.fotoError.collectAsState()
 
     // Insignia numérica de notificaciones no leídas (misma fuente que el dashboard del cliente)
     val unreadCount by NotificacionesViewModel.unreadCount.collectAsState()
@@ -111,6 +115,14 @@ fun WalkerDashboardScreen(
     // Cargar perfil al iniciar
     LaunchedEffect(usuarioUuid) {
         viewModel.cargarPerfil(token = token, usuarioUuid = usuarioUuid)
+    }
+
+    // El perfil cambia en el backend durante el paseo (paseos completados,
+    // calificación), así que se vuelve a consumir cada vez que se abre su pestaña.
+    LaunchedEffect(selectedTab) {
+        if (selectedTab == 3) {
+            viewModel.refrescarPerfil(token = token, usuarioUuid = usuarioUuid)
+        }
     }
 
     Scaffold(
@@ -224,12 +236,29 @@ fun WalkerDashboardScreen(
                     uiState = uiState,
                     distritos = distritos,
                     isOperationLoading = isOperationLoading,
+                    isDocumentLoading = isDocumentLoading,
+                    uploadProgress = uploadProgress,
+                    documentError = documentError,
+                    isFotoLoading = isFotoLoading,
+                    fotoProgress = fotoProgress,
+                    fotoError = fotoError,
                     onRetry = { viewModel.cargarPerfil(token = token, usuarioUuid = usuarioUuid) },
-                    onActualizarPerfil = { req, onSuccess ->
+                    onActualizarPerfil = { req, archivos, onSuccess ->
                         viewModel.actualizarPerfil(
                             token = token,
                             usuarioUuid = usuarioUuid,
                             req = req,
+                            archivosPendientes = archivos,
+                            resolver = context.contentResolver,
+                            onSuccess = onSuccess
+                        )
+                    },
+                    onCambiarFoto = { foto, onSuccess ->
+                        viewModel.subirFotoPerfil(
+                            token = token,
+                            usuarioUuid = usuarioUuid,
+                            foto = foto,
+                            resolver = context.contentResolver,
                             onSuccess = onSuccess
                         )
                     },
@@ -240,7 +269,24 @@ fun WalkerDashboardScreen(
                             distritoId = distritoId,
                             onSuccess = onSuccess
                         )
-                    }
+                    },
+                    onEliminarDocumento = { documentUuid, onSuccess ->
+                        viewModel.eliminarDocumento(
+                            token = token,
+                            usuarioUuid = usuarioUuid,
+                            documentUuid = documentUuid,
+                            onSuccess = onSuccess
+                        )
+                    },
+                    onObtenerUrlDescarga = { documentUuid, onUrl ->
+                        viewModel.obtenerUrlDescarga(
+                            token = token,
+                            documentUuid = documentUuid,
+                            onUrl = onUrl
+                        )
+                    },
+                    onLimpiarErrorDocumentos = { viewModel.limpiarErrorDocumentos() },
+                    onLogoutClick = onLogoutClick
                 )
             }
         }

@@ -12,6 +12,7 @@ import com.example.paseape.data.model.PaseadoresResponse
 import com.example.paseape.data.model.LoginRequest
 import com.example.paseape.data.model.AuthResData
 import com.example.paseape.data.model.LoginResponse
+import com.example.paseape.data.model.MascotaData
 import com.example.paseape.data.model.RegistroRequest
 import com.example.paseape.data.model.GenericResponse
 import com.example.paseape.data.model.GoogleAuthReq
@@ -42,16 +43,26 @@ import com.example.paseape.data.model.ActualizarVerificacionPaseadorRequest
 import com.example.paseape.data.model.GenericApiResponse
 import com.example.paseape.data.model.NotificacionDto
 import com.example.paseape.data.model.PaseoResDto
+import com.example.paseape.data.model.BatchIngestaResDto
+import com.example.paseape.data.model.RegistrarUbicacionesBatchReqDto
 import com.example.paseape.data.model.CrearSolicitudInmediataReqDto
 import com.example.paseape.data.model.CrearSolicitudProgramadaReqDto
 import com.example.paseape.data.model.CancelarSolicitudReqDto
 import com.example.paseape.data.model.PageResponseDto
 import com.example.paseape.data.model.RechazarSolicitudRequest
+import com.example.paseape.data.model.SolicitudPaseoRecorridoResDto
 import com.example.paseape.data.model.SolicitudPaseoResDto
+import com.example.paseape.data.model.UbicacionEnVivoResDto
+import com.example.paseape.data.model.DigitalDocumentDto
+import com.example.paseape.data.model.DocumentUrlDto
+import okhttp3.MultipartBody
 import retrofit2.Response
+import retrofit2.http.DELETE
 import retrofit2.http.Headers
+import retrofit2.http.Multipart
 import retrofit2.http.PATCH
 import retrofit2.http.PUT
+import retrofit2.http.Part
 import retrofit2.http.Path
 import retrofit2.http.Query
 
@@ -79,7 +90,7 @@ interface ApiService {
     suspend fun crearMascota(
         @Header("Authorization") token: String,
         @Body request: CrearMascotaRequest
-    ): Response<GenericResponse>
+    ): Response<ResponseDto<MascotaData>>
 
     @GET("mascotas/mascota/{uuid}")
     suspend fun getMascotaPorUuid(
@@ -263,6 +274,20 @@ interface ApiService {
         @Body request: CancelarSolicitudReqDto = CancelarSolicitudReqDto()
     ): Response<ResponseDto<SolicitudPaseoResDto>>
 
+    // Seguimiento en tiempo real del paseo activo por el cliente (Sprint 3 - HU24)
+    @GET("cliente/solicitudes/{uuid}/ubicacion-actual")
+    suspend fun obtenerUbicacionActualPaseo(
+        @Header("Authorization") token: String,
+        @Path("uuid") uuid: String
+    ): Response<ResponseDto<UbicacionEnVivoResDto>>
+
+    // Recorrido consolidado histórico post-paseo (Sprint 3 - HU24)
+    @GET("solicitudes/{uuid}/recorrido")
+    suspend fun obtenerRecorridoPaseo(
+        @Header("Authorization") token: String,
+        @Path("uuid") uuid: String
+    ): Response<ResponseDto<SolicitudPaseoRecorridoResDto>>
+
     // Notificaciones internas activas (HU22 y HU23)
     @GET("notificaciones")
     suspend fun listarNotificaciones(
@@ -288,6 +313,28 @@ interface ApiService {
     ): Response<List<NotificacionDto>>
 
     // --- BANDEJA DEL PASEADOR (HU de gestion de solicitudes) ---
+
+    /**
+     * Detalle completo de una solicitud (cliente, mascotas con foto y
+     * precauciones, horario y monto). Solo responde si el paseador ya está
+     * asignado; para una solicitud inmediata en BUSCANDO el backend rechaza la
+     * consulta y hay que usar [getSolicitudesDisponibles].
+     */
+    @GET("solicitudes/{uuid}")
+    suspend fun getSolicitudDetalle(
+        @Header("Authorization") token: String,
+        @Path("uuid") uuid: String
+    ): Response<ResponseDto<SolicitudPaseoResDto>>
+
+    /**
+     * Solicitudes inmediatas en BUSCANDO dentro del distrito de cobertura del
+     * paseador. Es el respaldo para abrir el detalle de una solicitud que aún
+     * no tiene paseador asignado.
+     */
+    @GET("paseador/solicitudes/disponibles")
+    suspend fun getSolicitudesDisponibles(
+        @Header("Authorization") token: String
+    ): Response<ResponseDto<List<SolicitudPaseoResDto>>>
 
     // Bandeja de solicitudes/paseos del paseador
     @GET("paseador/solicitudes")
@@ -334,6 +381,24 @@ interface ApiService {
         @Path("uuid") uuid: String
     ): Response<ResponseDto<SolicitudPaseoResDto>>
 
+    /**
+     * Registra un lote de 1 a 50 puntos GPS del paseo en curso (HU24).
+     * El backend exige estado EN_CURSO y `fecha_hora_gps` en UTC.
+     */
+    @POST("paseador/solicitudes/{uuid}/ubicaciones")
+    suspend fun registrarUbicaciones(
+        @Header("Authorization") token: String,
+        @Path("uuid") uuid: String,
+        @Body body: RegistrarUbicacionesBatchReqDto
+    ): Response<ResponseDto<BatchIngestaResDto>>
+
+    /** Paseo en curso EN_CURSO -> FINALIZADA. */
+    @PATCH("paseador/solicitudes/{uuid}/finalizar")
+    suspend fun finalizarPaseo(
+        @Header("Authorization") token: String,
+        @Path("uuid") uuid: String
+    ): Response<ResponseDto<SolicitudPaseoResDto>>
+
     /** Cancela un paseo aceptado y aún no iniciado (ACEPTADA -> CANCELADA). Motivo obligatorio. */
     @PATCH("paseador/solicitudes/{uuid}/cancelar")
     suspend fun cancelarPaseoPaseador(
@@ -341,5 +406,63 @@ interface ApiService {
         @Path("uuid") uuid: String,
         @Body request: CancelarSolicitudReqDto = CancelarSolicitudReqDto()
     ): Response<ResponseDto<SolicitudPaseoResDto>>
+
+    // --- DOCUMENTOS DIGITALES (antecedentes policiales / penales) ---
+
+    /**
+     * Sube uno o más antecedentes. El campo multipart debe llamarse `files` y
+     * repetirse una vez por archivo. El backend acumula documentos (no reemplaza).
+     */
+    @Multipart
+    @POST("documento/usuario/{usuarioUuid}/antecedentes")
+    suspend fun subirAntecedentes(
+        @Header("Authorization") token: String,
+        @Path("usuarioUuid") usuarioUuid: String,
+        @Part files: List<MultipartBody.Part>
+    ): Response<ResponseDto<List<DigitalDocumentDto>>>
+
+    /** Devuelve una URL prefirmada (caduca ~30 min) para abrir/descargar el documento. */
+    @GET("documento/{documentUuid}/descarga")
+    suspend fun descargarDocumento(
+        @Header("Authorization") token: String,
+        @Path("documentUuid") documentUuid: String
+    ): Response<ResponseDto<DocumentUrlDto>>
+
+    /** Borrado lógico del documento. Un segundo intento sobre el mismo uuid da 400. */
+    @DELETE("documento/{documentUuid}")
+    suspend fun eliminarDocumento(
+        @Header("Authorization") token: String,
+        @Path("documentUuid") documentUuid: String
+    ): Response<ResponseDto<Any?>>
+
+    // --- FOTOS DE PERFIL / MASCOTA ---
+
+    /**
+     * Sube o reemplaza la foto de perfil del cliente autenticado.
+     * El backend reemplaza la foto anterior y devuelve una URL prefirmada (~30 min).
+     */
+    @Multipart
+    @POST("cliente/foto")
+    suspend fun subirFotoCliente(
+        @Header("Authorization") token: String,
+        @Part file: MultipartBody.Part
+    ): Response<ResponseDto<DocumentUrlDto>>
+
+    /** Sube o reemplaza la foto de perfil del paseador autenticado. */
+    @Multipart
+    @POST("paseadores/foto")
+    suspend fun subirFotoPaseador(
+        @Header("Authorization") token: String,
+        @Part file: MultipartBody.Part
+    ): Response<ResponseDto<DocumentUrlDto>>
+
+    /** Sube o reemplaza la foto de una mascota del cliente autenticado. */
+    @Multipart
+    @POST("mascotas/{mascotaUuid}/foto")
+    suspend fun subirFotoMascota(
+        @Header("Authorization") token: String,
+        @Path("mascotaUuid") mascotaUuid: String,
+        @Part file: MultipartBody.Part
+    ): Response<ResponseDto<DocumentUrlDto>>
 
 }

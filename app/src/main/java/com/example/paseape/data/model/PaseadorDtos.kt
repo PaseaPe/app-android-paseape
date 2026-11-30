@@ -10,6 +10,7 @@ data class PaseadorDto(
     @SerializedName("apellidos") val apellidos: String? = null,
     @SerializedName("correo") val correo: String? = null,
     @SerializedName("telefono") val telefono: String? = null,
+    @SerializedName("foto_perfil_url") val fotoPerfilUrl: String? = null,
     @SerializedName("tipo_documento_id") val tipoDocumentoId: Int? = null,
     @SerializedName("numero_documento") val numeroDocumento: String? = null,
     @SerializedName("experiencia_anos") val experienciaAnos: Int? = null,
@@ -53,7 +54,8 @@ data class UsuarioPaseadorDetalleDto(
     @SerializedName("tipo_proveedor_auth_descripcion") val tipoProveedorAuthDescripcion: String? = null,
     @SerializedName("estado") val estado: Int? = null,
     @SerializedName("cliente") val cliente: Any? = null,
-    @SerializedName("paseador") val paseador: PaseadorDto? = null
+    @SerializedName("paseador") val paseador: PaseadorDto? = null,
+    @SerializedName("digital_documents") val digitalDocuments: List<DigitalDocumentDto>? = null
 ) {
     val nombreCompleto: String
         get() {
@@ -86,10 +88,17 @@ data class PaseadorDetalleResponseData(
     @SerializedName("tipo_proveedor_auth_descripcion") val tipoProveedorAuthDescripcion: String? = null,
     @SerializedName("estado") val estado: Int? = null,
     @SerializedName("cliente") val cliente: Any? = null,
-    @SerializedName("paseador") val paseador: PaseadorDto? = null
+    @SerializedName("paseador") val paseador: PaseadorDto? = null,
+    @SerializedName("digital_documents") val digitalDocuments: List<DigitalDocumentDto>? = null
 ) {
     fun extraerUsuario(): UsuarioPaseadorDetalleDto? {
-        if (usuario != null) return usuario
+        if (usuario != null) {
+            return if (usuario.digitalDocuments == null && digitalDocuments != null) {
+                usuario.copy(digitalDocuments = digitalDocuments)
+            } else {
+                usuario
+            }
+        }
         if (!uuid.isNullOrBlank() || !nombres.isNullOrBlank() || paseador != null) {
             return UsuarioPaseadorDetalleDto(
                 id = id,
@@ -108,7 +117,8 @@ data class PaseadorDetalleResponseData(
                 tipoProveedorAuthDescripcion = tipoProveedorAuthDescripcion,
                 estado = estado,
                 cliente = cliente,
-                paseador = paseador
+                paseador = paseador,
+                digitalDocuments = digitalDocuments
             )
         }
         return null

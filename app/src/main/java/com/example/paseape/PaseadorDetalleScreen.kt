@@ -43,8 +43,10 @@ import java.util.Locale
 @Composable
 fun PaseadorDetalleScreen(
     uiState: PaseadorDetalleUiState,
+    isDocumentLoading: Boolean = false,
     onBackClick: () -> Unit,
     onRetry: () -> Unit,
+    onObtenerUrlDescarga: (String, (String) -> Unit) -> Unit = { _, _ -> },
     onReservarClick: () -> Unit = {}
 ) {
     Scaffold(
@@ -76,7 +78,9 @@ fun PaseadorDetalleScreen(
             // Botón inferior fijo para contratar o reservar servicio
             if (uiState is PaseadorDetalleUiState.Success) {
                 Surface(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding(),
                     color = Color.White,
                     shadowElevation = 8.dp
                 ) {
@@ -182,7 +186,9 @@ fun PaseadorDetalleScreen(
                 is PaseadorDetalleUiState.Success -> {
                     PaseadorDetalleContent(
                         detalle = uiState.detalle,
-                        disponibilidad = uiState.disponibilidad
+                        disponibilidad = uiState.disponibilidad,
+                        isDocumentLoading = isDocumentLoading,
+                        onObtenerUrlDescarga = onObtenerUrlDescarga
                     )
                 }
             }
@@ -193,7 +199,9 @@ fun PaseadorDetalleScreen(
 @Composable
 fun PaseadorDetalleContent(
     detalle: UsuarioPaseadorDetalleDto,
-    disponibilidad: DisponibilidadPaseadorDto? = null
+    disponibilidad: DisponibilidadPaseadorDto? = null,
+    isDocumentLoading: Boolean = false,
+    onObtenerUrlDescarga: (String, (String) -> Unit) -> Unit = { _, _ -> }
 ) {
     val paseador = detalle.paseador
     val scrollState = rememberScrollState()
@@ -466,20 +474,34 @@ fun PaseadorDetalleContent(
                     color = Color(0xFF1E293B)
                 )
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
-                Text(
-                    text = "Certificado de Antecedentes Policiales / Penales",
-                    fontSize = 11.sp,
-                    color = Color(0xFF64748B)
-                )
-                val antecedentesUrl = paseador?.antecedentesPolicialesUrl?.takeIf { it.isNotBlank() }
-                Text(
-                    text = antecedentesUrl ?: "Verificado por administración",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFF16A34A)
-                )
+                // Los antecedentes penales no se muestran al cliente: solo el
+                // aviso de que el paseador fue verificado por los administradores.
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0xFFECFDF5)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "✔",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF16A34A)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Paseador verificado por administradores",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF16A34A)
+                        )
+                    }
+                }
 
                 Spacer(modifier = Modifier.height(8.dp))
 
@@ -535,3 +557,4 @@ fun PaseadorDetalleContent(
         Spacer(modifier = Modifier.height(40.dp))
     }
 }
+

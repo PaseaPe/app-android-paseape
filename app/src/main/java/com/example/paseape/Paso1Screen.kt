@@ -60,7 +60,10 @@ fun Paso1Screen(
             )
         },
         bottomBar = {
-            Surface(shadowElevation = 8.dp) {
+            Surface(
+                modifier = Modifier.navigationBarsPadding(),
+                shadowElevation = 8.dp
+            ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     val bloqueActivo = viewModel.bloqueSeleccionado
                     val cantMascotas = (bloqueActivo?.mascotas?.size ?: 0)
@@ -624,9 +627,10 @@ private fun MascotaItemDrawerCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (!mascota.fotoUrl.isNullOrBlank()) {
+                val fotoMascotaUrl = mascota.fotoUrlEfectiva
+                if (!fotoMascotaUrl.isNullOrBlank()) {
                     AsyncImage(
-                        model = mascota.fotoUrl,
+                        model = fotoMascotaUrl,
                         contentDescription = mascota.nombre,
                         modifier = Modifier
                             .size(44.dp)
