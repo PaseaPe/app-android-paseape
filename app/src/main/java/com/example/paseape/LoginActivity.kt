@@ -139,7 +139,7 @@ fun LoginContent(
         coroutineScope.launch {
             try {
                 val credentialManager = CredentialManager.create(context)
-                val serverClientId = "1076479424045-i2m2bjuakkfc3233ssd20epbctf03b81.apps.googleusercontent.com"
+                val serverClientId = BuildConfig.GOOGLE_WEB_CLIENT_ID
 
                 val googleIdOption = GetGoogleIdOption.Builder()
                     .setFilterByAuthorizedAccounts(false)
