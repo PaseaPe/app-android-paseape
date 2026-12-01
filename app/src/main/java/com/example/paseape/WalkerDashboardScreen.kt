@@ -75,6 +75,7 @@ fun WalkerDashboardScreen(
     disponibilidadViewModel: DisponibilidadViewModel,
     paseosViewModel: BandejaPaseadorViewModel,
     onNotificacionesClick: () -> Unit,
+    onVerReputacionClick: () -> Unit = {},
     onLogoutClick: () -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -278,6 +279,7 @@ fun WalkerDashboardScreen(
                             onSuccess = onSuccess
                         )
                     },
+                    onVerReputacion = onVerReputacionClick,
                     onObtenerUrlDescarga = { documentUuid, onUrl ->
                         viewModel.obtenerUrlDescarga(
                             token = token,

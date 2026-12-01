@@ -94,6 +94,7 @@ fun WalkerProfileScreen(
     onEliminarDocumento: (String, () -> Unit) -> Unit,
     onObtenerUrlDescarga: (String, (String) -> Unit) -> Unit,
     onLimpiarErrorDocumentos: () -> Unit,
+    onVerReputacion: () -> Unit = {},
     onLogoutClick: () -> Unit
 ) {
     var showEditProfileDialog by remember { mutableStateOf(false) }
@@ -411,7 +412,8 @@ fun WalkerProfileScreen(
                                     ItemResumenAtributo(
                                         modifier = Modifier.weight(1f),
                                         titulo = "Calificación",
-                                        valor = String.format(Locale.US, "%.1f ⭐", calificacion)
+                                        valor = String.format(Locale.US, "%.1f ⭐", calificacion),
+                                        onClick = onVerReputacion
                                     )
 
                                     val paseos = paseador?.paseosCompletados ?: 0
@@ -709,13 +711,10 @@ fun ItemResumenAtributo(
     titulo: String,
     valor: String,
     icono: ImageVector? = null,
-    destacado: Boolean = false
+    destacado: Boolean = false,
+    onClick: (() -> Unit)? = null
 ) {
-    Surface(
-        modifier = modifier,
-        color = Color(0xFFF8FAFC),
-        shape = RoundedCornerShape(12.dp)
-    ) {
+    val contenido: @Composable () -> Unit = {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -747,6 +746,25 @@ fun ItemResumenAtributo(
                     color = if (destacado) PrimaryDark else Color(0xFF1E293B)
                 )
             }
+        }
+    }
+
+    if (onClick != null) {
+        Surface(
+            modifier = modifier,
+            color = Color(0xFFF8FAFC),
+            shape = RoundedCornerShape(12.dp),
+            onClick = onClick
+        ) {
+            contenido()
+        }
+    } else {
+        Surface(
+            modifier = modifier,
+            color = Color(0xFFF8FAFC),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            contenido()
         }
     }
 }

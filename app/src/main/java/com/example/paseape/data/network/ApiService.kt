@@ -49,6 +49,7 @@ import com.example.paseape.data.model.CrearSolicitudInmediataReqDto
 import com.example.paseape.data.model.CrearSolicitudProgramadaReqDto
 import com.example.paseape.data.model.CancelarSolicitudReqDto
 import com.example.paseape.data.model.PageResponseDto
+import com.example.paseape.data.model.ResumenCalificacionesPaseadorResDto
 import com.example.paseape.data.model.RechazarSolicitudRequest
 import com.example.paseape.data.model.SolicitudPaseoRecorridoResDto
 import com.example.paseape.data.model.SolicitudPaseoResDto
@@ -406,6 +407,20 @@ interface ApiService {
         @Path("uuid") uuid: String,
         @Body request: CancelarSolicitudReqDto = CancelarSolicitudReqDto()
     ): Response<ResponseDto<SolicitudPaseoResDto>>
+
+    // --- REPUTACIÓN DEL PASEADOR (HU34) ---
+
+    /**
+     * Panel privado de reputación del paseador autenticado: promedio y totales
+     * ya calculados por el backend (O(1)) más la paginación de opiniones visibles
+     * ordenadas de la más reciente a la más antigua. Las fechas llegan en hora Lima.
+     */
+    @GET("calificaciones/paseador")
+    suspend fun obtenerMisCalificaciones(
+        @Header("Authorization") token: String,
+        @Query("page") page: Int = 0,
+        @Query("size") size: Int = 10
+    ): Response<ResponseDto<ResumenCalificacionesPaseadorResDto>>
 
     // --- DOCUMENTOS DIGITALES (antecedentes policiales / penales) ---
 
