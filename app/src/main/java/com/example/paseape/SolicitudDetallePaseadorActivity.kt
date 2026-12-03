@@ -82,7 +82,9 @@ class SolicitudDetallePaseadorActivity : ComponentActivity() {
                     onAceptar = { aceptar() },
                     onRechazar = { rechazar(it) },
                     onIniciar = { iniciar() },
-                    onCancelar = { cancelar(it) },
+                    onCancelar = { motivoCancelacionId, comentario ->
+                        cancelar(motivoCancelacionId, comentario)
+                    },
                     onTomar = { tomar() },
                     onDescartar = { descartar() },
                     onAbrirMapa = { direccion -> abrirMapa(direccion) }
@@ -418,12 +420,15 @@ class SolicitudDetallePaseadorActivity : ComponentActivity() {
         )
     }
 
-    private fun cancelar(motivo: String) {
+    private fun cancelar(motivoCancelacionId: Int, motivo: String) {
         ejecutarAccion(AccionPaseo.CANCELAR) { uuid ->
             RetrofitClient.apiService.cancelarPaseoPaseador(
                 token = authHeader,
                 uuid = uuid,
-                request = CancelarSolicitudReqDto(motivo = motivo.trim())
+                request = CancelarSolicitudReqDto(
+                    motivoCancelacionId = motivoCancelacionId,
+                    motivo = motivo.trim()
+                )
             )
         }
     }
