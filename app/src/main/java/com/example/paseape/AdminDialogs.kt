@@ -27,7 +27,9 @@ import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -63,7 +65,8 @@ fun ActualizarEstadoClienteDialog(
     cliente: ClienteAdminDto,
     isUpdating: Boolean,
     onDismiss: () -> Unit,
-    onConfirm: (UsuarioEstado) -> Unit
+    onConfirm: (UsuarioEstado) -> Unit,
+    onVerSancionesClick: () -> Unit = {}
 ) {
     val initialEstado = remember(cliente) {
         UsuarioEstado.fromDescripcion(cliente.estadoUsuario)
@@ -162,6 +165,20 @@ fun ActualizarEstadoClienteDialog(
                             )
                         }
                     }
+                }
+
+                OutlinedButton(
+                    onClick = onVerSancionesClick,
+                    enabled = !isUpdating,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Sanciones y Penalidades",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFFEA580C)
+                    )
                 }
             }
         },
@@ -323,7 +340,8 @@ fun ActualizarVerificacionPaseadorDialog(
     isUpdating: Boolean,
     onDismiss: () -> Unit,
     onConfirm: (EstadoVerificacionPaseador) -> Unit,
-    onDescargarDocumento: (DigitalDocumentDto) -> Unit
+    onDescargarDocumento: (DigitalDocumentDto) -> Unit,
+    onVerSancionesClick: () -> Unit = {}
 ) {
     val initialEstado = remember(paseador) {
         EstadoVerificacionPaseador.fromDescripcion(paseador.estadoVerificacion)
@@ -566,6 +584,20 @@ fun ActualizarVerificacionPaseadorDialog(
                             )
                         }
                     }
+                }
+
+                OutlinedButton(
+                    onClick = onVerSancionesClick,
+                    enabled = !isUpdating,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Sanciones y Penalidades",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFFEA580C)
+                    )
                 }
             }
         },
