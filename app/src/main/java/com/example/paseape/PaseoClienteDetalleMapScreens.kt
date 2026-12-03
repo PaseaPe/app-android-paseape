@@ -88,6 +88,7 @@ import com.google.maps.android.PolyUtil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Duration
 import java.time.Instant
@@ -1735,7 +1736,19 @@ fun ResumenPaseoClienteScreen(
     var calificacionEnviada by remember {
         mutableStateOf(prefsCalificacion.getBoolean(keyEnviada, false))
     }
+    var enviandoCalificacion by remember { mutableStateOf(false) }
+    var errorCalificacion by remember { mutableStateOf<String?>(null) }
+    val coroutineScopeCalificacion = rememberCoroutineScope()
     var reciboExpandido by remember { mutableStateOf(false) }
+    var mostrarReportarIncidencia by remember { mutableStateOf(false) }
+
+    if (mostrarReportarIncidencia) {
+        ReportarIncidenciaScreen(
+            onBackClick = { mostrarReportarIncidencia = false },
+            onReporteEnviado = { mostrarReportarIncidencia = false }
+        )
+        return
+    }
 
     var googleMapResumenRef by remember { mutableStateOf<GoogleMap?>(null) }
     val mapView = rememberMapViewWithLifecycle()
@@ -2165,11 +2178,16 @@ fun ResumenPaseoClienteScreen(
 
                         OutlinedTextField(
                             value = comentarioCalificacion,
-                            onValueChange = { if (!calificacionEnviada) comentarioCalificacion = it },
-                            enabled = !calificacionEnviada,
+                            onValueChange = {
+                                if (!calificacionEnviada && !enviandoCalificacion && it.length <= 1000) {
+                                    comentarioCalificacion = it
+                                    errorCalificacion = null
+                                }
+                            },
+                            enabled = !calificacionEnviada && !enviandoCalificacion,
                             placeholder = {
                                 Text(
-                                    text = "Comentario (opcional)\nDeja un comentario sobre el paseo de $nombresMascotas...",
+                                    text = "Tu opinión sobre el servicio (5–1000 caracteres)\nCuéntanos cómo fue el servicio de $nombresMascotas (solo 1 opinión por paseo)...",
                                     fontSize = 12.sp,
                                     color = Color(0xFF94A3B8)
                                 )
@@ -2178,6 +2196,7 @@ fun ResumenPaseoClienteScreen(
                             minLines = 3,
                             maxLines = 4,
                             shape = RoundedCornerShape(12.dp),
+                            isError = !errorCalificacion.isNullOrBlank(),
                             colors = OutlinedTextFieldDefaults.colors(
                                 unfocusedContainerColor = Color(0xFFF8FAFC),
                                 focusedContainerColor = Color.White,
@@ -2185,6 +2204,28 @@ fun ResumenPaseoClienteScreen(
                                 focusedBorderColor = naranja
                             )
                         )
+
+                        if (comentarioCalificacion.isNotEmpty() && !calificacionEnviada) {
+                            Text(
+                                text = "${comentarioCalificacion.trim().length} / 1000 caracteres",
+                                fontSize = 11.sp,
+                                color = Color(0xFF94A3B8),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 4.dp),
+                                textAlign = TextAlign.End
+                            )
+                        }
+
+                        if (!errorCalificacion.isNullOrBlank()) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = errorCalificacion.orEmpty(),
+                                fontSize = 12.sp,
+                                color = Color(0xFFDC2626),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
 
                         Spacer(modifier = Modifier.height(14.dp))
 
@@ -2218,33 +2259,92 @@ fun ResumenPaseoClienteScreen(
                         } else {
                             Button(
                                 onClick = {
-                                    prefsCalificacion.edit()
-                                        .putInt(keyEstrellas, estrellasSeleccionadas)
-                                        .putString(keyComentario, comentarioCalificacion.trim())
-                                        .putBoolean(keyEnviada, true)
-                                        .apply()
-                                    calificacionEnviada = true
-                                    Toast.makeText(
-                                        context,
-                                        "¡Gracias por calificar el servicio de $nombrePaseador!",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
+                                    val comentarioTrim = comentarioCalificacion.trim()
+                                    if (comentarioTrim.isNotEmpty() && (comentarioTrim.length < 5 || comentarioTrim.length > 1000)) {
+                                        errorCalificacion = "La opinión debe tener entre 5 y 1000 caracteres (o déjala vacía)."
+                                        return@Button
+                                    }
+                                    val solicitudUuid = solicitudActual.uuid.orEmpty()
+                                    if (solicitudUuid.isBlank()) {
+                                        errorCalificacion = "No se encontró el identificador de la solicitud."
+                                        return@Button
+                                    }
+                                    errorCalificacion = null
+                                    enviandoCalificacion = true
+                                    coroutineScopeCalificacion.launch {
+                                        val res = withContext(Dispatchers.IO) {
+                                            repository.registrarCalificacion(
+                                                token = authHeader,
+                                                solicitudUuid = solicitudUuid,
+                                                puntuacion = estrellasSeleccionadas,
+                                                comentario = comentarioTrim.ifBlank { null }
+                                            )
+                                        }
+                                        enviandoCalificacion = false
+                                        res.fold(
+                                            onSuccess = {
+                                                prefsCalificacion.edit()
+                                                    .putInt(keyEstrellas, estrellasSeleccionadas)
+                                                    .putString(keyComentario, comentarioTrim)
+                                                    .putBoolean(keyEnviada, true)
+                                                    .apply()
+                                                calificacionEnviada = true
+                                                Toast.makeText(
+                                                    context,
+                                                    "¡Gracias por calificar el servicio de $nombrePaseador!",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            },
+                                            onFailure = { err ->
+                                                errorCalificacion = err.message
+                                                    ?: "No se pudo registrar la calificación."
+                                            }
+                                        )
+                                    }
                                 },
+                                enabled = !enviandoCalificacion,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(46.dp),
                                 shape = RoundedCornerShape(23.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = naranja)
                             ) {
-                                Text(
-                                    text = "Enviar Calificación",
-                                    color = Color.White,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 14.sp
-                                )
+                                if (enviandoCalificacion) {
+                                    CircularProgressIndicator(
+                                        color = Color.White,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                } else {
+                                    Text(
+                                        text = "Enviar Calificación",
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp
+                                    )
+                                }
                             }
                         }
                     }
+                }
+
+                // Enlace para reportar inconveniente (SCR_S4_03_CrearReporte)
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color.White,
+                    border = BorderStroke(1.dp, Color(0xFFFED7AA)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { mostrarReportarIncidencia = true }
+                ) {
+                    Text(
+                        text = "⚠️ ¿Tuviste un inconveniente? Reportar paseo",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFC2410C),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(vertical = 12.dp, horizontal = 14.dp)
+                    )
                 }
 
                 // 5. TARJETA DE RECIBO DIGITAL COLAPSABLE

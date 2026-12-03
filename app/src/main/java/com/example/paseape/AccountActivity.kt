@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -15,6 +16,7 @@ import com.example.paseape.data.model.ActualizarPerfilReqDto
 import com.example.paseape.data.model.ArchivoPendiente
 import com.example.paseape.data.model.CrearMascotaRequest
 import com.example.paseape.data.model.DistritoParamDto
+import com.example.paseape.data.model.EstadoSancionesCuentaResDto
 import com.example.paseape.data.model.MascotaData
 import com.example.paseape.data.model.UsuarioClienteData
 import com.example.paseape.data.network.ApiErrorContext
@@ -40,6 +42,11 @@ class AccountActivity : ComponentActivity() {
     private var fotoProgress by mutableStateOf<Int?>(null)
     private var fotoError by mutableStateOf<String?>(null)
     private var recargarAlVolver by mutableStateOf(false)
+    private var mostrarEstadoCuenta by mutableStateOf(false)
+    private var estadoSancionesUiState by mutableStateOf<EstadoSancionesUiState>(EstadoSancionesUiState.Loading)
+    private var vistaSuspendidaData by mutableStateOf<EstadoSancionesCuentaResDto?>(null)
+    private var mostrarVistaSuspendida by mutableStateOf(false)
+    private var bloqueoPorError403Mensaje by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -49,32 +56,71 @@ class AccountActivity : ComponentActivity() {
 
         setContent {
             PaseaPETheme {
-                ProfileScreen(
-                    uiState = uiState,
-                    distritos = distritosDisponibles,
-                    onRetry = {
-                        cargarDistritosCatalogo()
-                        cargarPerfilCliente()
-                    },
-                    onLogoutClick = { cerrarSesionYRedirigir() },
-                    onLogout = { cerrarSesionYRedirigir() },
-                    onBack = { finish() },
-                    onGuardarPerfil = { req -> actualizarDatosPerfil(req) },
-                    onCrearMascota = { req -> crearMascota(req) },
-                    onCambiarFoto = { foto, onSuccess -> cambiarFotoPerfil(foto, onSuccess) },
-                    isFotoLoading = isFotoLoading,
-                    fotoProgress = fotoProgress,
-                    fotoError = fotoError,
-                    onMascotaClick = { mascota: MascotaData ->
-                        val intent = Intent(this, MascotaDetalleActivity::class.java).apply {
-                            putExtra(MascotaDetalleActivity.EXTRA_MASCOTA_UUID, mascota.uuid)
-                        }
-                        // Solo refrescamos al volver del detalle, no al volver
-                        // del selector de fotos (también dispara onResume).
-                        recargarAlVolver = true
-                        startActivity(intent)
+                BackHandler(enabled = mostrarVistaSuspendida || mostrarEstadoCuenta) {
+                    if (mostrarVistaSuspendida && bloqueoPorError403Mensaje == null) {
+                        mostrarVistaSuspendida = false
+                    } else if (mostrarEstadoCuenta) {
+                        mostrarEstadoCuenta = false
                     }
-                )
+                }
+
+                when {
+                    mostrarVistaSuspendida -> {
+                        CuentaSuspendidaScreen(
+                            data = vistaSuspendidaData,
+                            mensajeFallback = bloqueoPorError403Mensaje,
+                            onCerrarSesionClick = { cerrarSesionYRedirigir() },
+                            onVolverClick = if (bloqueoPorError403Mensaje == null) {
+                                { mostrarVistaSuspendida = false }
+                            } else null
+                        )
+                    }
+
+                    mostrarEstadoCuenta -> {
+                        EstadoCuentaSancionesScreen(
+                            uiState = estadoSancionesUiState,
+                            onBackClick = { mostrarEstadoCuenta = false },
+                            onRetry = { cargarEstadoSanciones() },
+                            onVerVistaSuspendida = { data ->
+                                vistaSuspendidaData = data
+                                mostrarVistaSuspendida = true
+                            }
+                        )
+                    }
+
+                    else -> {
+                        ProfileScreen(
+                            uiState = uiState,
+                            distritos = distritosDisponibles,
+                            onRetry = {
+                                cargarDistritosCatalogo()
+                                cargarPerfilCliente()
+                            },
+                            onLogoutClick = { cerrarSesionYRedirigir() },
+                            onLogout = { cerrarSesionYRedirigir() },
+                            onBack = { finish() },
+                            onGuardarPerfil = { req -> actualizarDatosPerfil(req) },
+                            onCrearMascota = { req -> crearMascota(req) },
+                            onCambiarFoto = { foto, onSuccess -> cambiarFotoPerfil(foto, onSuccess) },
+                            isFotoLoading = isFotoLoading,
+                            fotoProgress = fotoProgress,
+                            fotoError = fotoError,
+                            onMascotaClick = { mascota: MascotaData ->
+                                val intent = Intent(this, MascotaDetalleActivity::class.java).apply {
+                                    putExtra(MascotaDetalleActivity.EXTRA_MASCOTA_UUID, mascota.uuid)
+                                }
+                                // Solo refrescamos al volver del detalle, no al volver
+                                // del selector de fotos (también dispara onResume).
+                                recargarAlVolver = true
+                                startActivity(intent)
+                            },
+                            onVerEstadoCuentaClick = {
+                                cargarEstadoSanciones()
+                                mostrarEstadoCuenta = true
+                            }
+                        )
+                    }
+                }
             }
         }
     }
@@ -128,6 +174,77 @@ class AccountActivity : ComponentActivity() {
         cargarPerfilCliente()
     }
 
+    private fun cargarEstadoSanciones() {
+        /*
+         * TODO: Descomentar cuando se habilite y pruebe GET /mi-cuenta/estado-sanciones en Postman.
+         * Por ahora se usa data mock local para visualizar SCR_S4_08_MiEstadoCuenta_SancionesPuntos.
+         *
+        val token = getStoredToken()
+        if (token.isNullOrBlank()) {
+            estadoSancionesUiState = EstadoSancionesUiState.Error("Tu sesión expiró. Inicia sesión nuevamente.")
+            return
+        }
+        val authHeader = if (token.startsWith("Bearer ")) token else "Bearer $token"
+        estadoSancionesUiState = EstadoSancionesUiState.Loading
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val res = RetrofitClient.apiService.obtenerMiEstadoSanciones(authHeader)
+                val data = res.body()?.response
+                withContext(Dispatchers.Main) {
+                    if (res.isSuccessful && data != null) {
+                        estadoSancionesUiState = EstadoSancionesUiState.Success(data)
+                    } else {
+                        estadoSancionesUiState = EstadoSancionesUiState.Error(
+                            ApiErrorMapper.fromResponse(res, ApiErrorContext.PROFILE)
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    estadoSancionesUiState = EstadoSancionesUiState.Error(
+                        ApiErrorMapper.fromThrowable(e, ApiErrorContext.PROFILE)
+                    )
+                }
+            }
+        }
+        */
+        estadoSancionesUiState = EstadoSancionesUiState.Success(
+            EstadoSancionesCuentaResDto(
+                usuarioUuid = getStoredUuid() ?: "mock-user-uuid",
+                estadoCuenta = "ACTIVO",
+                puntosVigentes = 0,
+                umbralSuspension24h = 4,
+                umbralSuspension7d = 7,
+                umbralSuspension30d = 10,
+                tieneSancionActiva = false,
+                sancionActiva = null,
+                penalidadesVigentes = emptyList(),
+                mensajeEstado = "¡Todo en orden! No tienes puntos de penalidad ni sanciones activas."
+            )
+        )
+    }
+
+    private suspend fun verificarYSuspenderSiAplica(authHeader: String, fallbackError: String) {
+        /*
+         * TODO: Descomentar junto con cargarEstadoSanciones() cuando se conecte el backend.
+         *
+        val sancionesRes = withContext(Dispatchers.IO) {
+            runCatching { RetrofitClient.apiService.obtenerMiEstadoSanciones(authHeader) }.getOrNull()
+        }
+        val data = sancionesRes?.body()?.response
+        if (data != null && (data.tieneSancionActiva == true ||
+                data.estadoCuenta.equals("SUSPENDIDO", ignoreCase = true) ||
+                data.estadoCuenta.equals("BLOQUEADO", ignoreCase = true))
+        ) {
+            vistaSuspendidaData = data
+            bloqueoPorError403Mensaje = data.mensajeEstado ?: fallbackError
+            mostrarVistaSuspendida = true
+            return
+        }
+        */
+        uiState = ProfileUiState.Error(fallbackError)
+    }
+
     fun cargarPerfilCliente() {
         val uuid = getStoredUuid()
         val token = getStoredToken()
@@ -169,7 +286,11 @@ class AccountActivity : ComponentActivity() {
                     } else {
                         val errorMessage = ApiErrorMapper.fromResponse(response, ApiErrorContext.PROFILE)
                         Log.e("ACCOUNT_DEBUG", "Error del servidor HTTP ${response.code()}: $errorMessage")
-                        uiState = ProfileUiState.Error(errorMessage)
+                        if (response.code() == 403) {
+                            verificarYSuspenderSiAplica(authHeader, errorMessage)
+                        } else {
+                            uiState = ProfileUiState.Error(errorMessage)
+                        }
                     }
                 }
             } catch (e: Exception) {

@@ -12,6 +12,7 @@ import com.example.paseape.data.model.CrearSolicitudInmediataReqDto
 import com.example.paseape.data.model.DistritoParamDto
 import com.example.paseape.data.model.MascotaData
 import com.example.paseape.data.model.SolicitudPaseoResDto
+import com.example.paseape.data.model.TipoMotivoCancelacionParamDto
 import com.example.paseape.data.network.RetrofitClient
 import com.example.paseape.data.repository.PaseosRepository
 import kotlinx.coroutines.Dispatchers
@@ -56,6 +57,8 @@ class PaseosViewModel : ViewModel() {
     var mascotasCliente by mutableStateOf<List<MascotaData>>(emptyList())
         private set
     var distritosDisponibles by mutableStateOf<List<DistritoParamDto>>(emptyList())
+        private set
+    var motivosCancelacionCliente by mutableStateOf<List<TipoMotivoCancelacionParamDto>>(emptyList())
         private set
 
     // --- FORMULARIO SOLICITUD INMEDIATA (HU15 - MODO INDRIVE) ---
@@ -183,6 +186,7 @@ class PaseosViewModel : ViewModel() {
         authHeader: String,
         solicitudUuid: String,
         motivo: String?,
+        motivoCancelacionId: Int? = null,
         onSuccess: () -> Unit,
         onError: (String) -> Unit
     ) {
@@ -190,7 +194,12 @@ class PaseosViewModel : ViewModel() {
         cancelandoUuid = solicitudUuid
 
         viewModelScope.launch(Dispatchers.IO) {
-            val result = repository.cancelarSolicitudCliente(authHeader, solicitudUuid, motivo)
+            val result = repository.cancelarSolicitudCliente(
+                token = authHeader,
+                solicitudUuid = solicitudUuid,
+                motivo = motivo,
+                motivoCancelacionId = motivoCancelacionId
+            )
             withContext(Dispatchers.Main) {
                 cancelandoUuid = null
                 result.onSuccess { cancelada ->
@@ -201,6 +210,28 @@ class PaseosViewModel : ViewModel() {
                     onError(err.message ?: "No se pudo cancelar la solicitud.")
                 }
             }
+        }
+    }
+
+    fun asegurarMotivosCancelacion(authHeader: String) {
+        if (motivosCancelacionCliente.isNotEmpty() || authHeader.isBlank()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val paramsRes = runCatching { apiService.getApplicationParameters(authHeader) }.getOrNull()
+            val motivos = filtrarMotivosCliente(paramsRes?.body()?.response?.motivosCancelacion)
+            if (motivos.isNotEmpty()) {
+                withContext(Dispatchers.Main) {
+                    motivosCancelacionCliente = motivos
+                }
+            }
+        }
+    }
+
+    private fun filtrarMotivosCliente(
+        motivos: List<TipoMotivoCancelacionParamDto>?
+    ): List<TipoMotivoCancelacionParamDto> {
+        return motivos.orEmpty().filter {
+            it.rolAplicable.equals("CLIENTE", ignoreCase = true) ||
+                it.rolAplicable.equals("AMBOS", ignoreCase = true)
         }
     }
 
@@ -215,9 +246,11 @@ class PaseosViewModel : ViewModel() {
 
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                // 1. Cargar distritos desde application-parameters
+                // 1. Cargar distritos y motivos de cancelación desde application-parameters
                 val paramsRes = runCatching { apiService.getApplicationParameters(authHeader) }.getOrNull()
-                val distritos = paramsRes?.body()?.response?.distritos.orEmpty()
+                val paramsData = paramsRes?.body()?.response
+                val distritos = paramsData?.distritos.orEmpty()
+                val motivosCliente = filtrarMotivosCliente(paramsData?.motivosCancelacion)
 
                 // 2. Cargar perfil del cliente y sus mascotas reales
                 var mascotas: List<MascotaData> = emptyList()
@@ -239,6 +272,9 @@ class PaseosViewModel : ViewModel() {
 
                 withContext(Dispatchers.Main) {
                     distritosDisponibles = distritos
+                    if (motivosCliente.isNotEmpty()) {
+                        motivosCancelacionCliente = motivosCliente
+                    }
                     mascotasCliente = mascotas
 
                     if (mascotasSeleccionadasUuids.isEmpty() && mascotas.isNotEmpty()) {

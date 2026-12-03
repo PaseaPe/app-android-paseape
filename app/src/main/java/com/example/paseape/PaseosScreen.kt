@@ -9,12 +9,15 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.LocationOn
@@ -33,8 +36,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.example.paseape.data.model.MascotaData
 import com.example.paseape.data.model.SolicitudPaseoResDto
+import com.example.paseape.data.model.TipoMotivoCancelacionParamDto
 import com.example.paseape.ui.theme.BackgroundOffWhite
 import com.example.paseape.ui.theme.PrimaryDark
 import com.example.paseape.ui.theme.PrimaryOrange
@@ -108,16 +113,21 @@ fun PaseosScreen(
             }
         )
         solicitudParaCancelar?.let { solicitud ->
+            LaunchedEffect(solicitud.uuid) {
+                viewModel.asegurarMotivosCancelacion(authHeader)
+            }
             DialogoCancelarSolicitudCliente(
                 solicitud = solicitud,
+                motivosCancelacion = viewModel.motivosCancelacionCliente,
                 cancelando = viewModel.cancelandoUuid == solicitud.uuid,
                 onDismiss = { solicitudParaCancelar = null },
-                onConfirmar = { motivo ->
+                onConfirmar = { motivoCancelacionId, motivo ->
                     val uuid = solicitud.uuid.orEmpty()
                     viewModel.cancelarSolicitud(
                         authHeader = authHeader,
                         solicitudUuid = uuid,
                         motivo = motivo,
+                        motivoCancelacionId = motivoCancelacionId,
                         onSuccess = {
                             solicitudParaCancelar = null
                             solicitudDetalleSeleccionada = null
@@ -401,16 +411,21 @@ fun PaseosScreen(
     }
 
     solicitudParaCancelar?.let { solicitud ->
+        LaunchedEffect(solicitud.uuid) {
+            viewModel.asegurarMotivosCancelacion(authHeader)
+        }
         DialogoCancelarSolicitudCliente(
             solicitud = solicitud,
+            motivosCancelacion = viewModel.motivosCancelacionCliente,
             cancelando = viewModel.cancelandoUuid == solicitud.uuid,
             onDismiss = { solicitudParaCancelar = null },
-            onConfirmar = { motivo ->
+            onConfirmar = { motivoCancelacionId, motivo ->
                 val uuid = solicitud.uuid.orEmpty()
                 viewModel.cancelarSolicitud(
                     authHeader = authHeader,
                     solicitudUuid = uuid,
                     motivo = motivo,
+                    motivoCancelacionId = motivoCancelacionId,
                     onSuccess = {
                         solicitudParaCancelar = null
                         Toast.makeText(context, "Solicitud cancelada exitosamente", Toast.LENGTH_SHORT).show()
@@ -1319,81 +1334,264 @@ fun CardSolicitudInmediataReal(
 @Composable
 fun DialogoCancelarSolicitudCliente(
     solicitud: SolicitudPaseoResDto,
+    motivosCancelacion: List<TipoMotivoCancelacionParamDto> = emptyList(),
     cancelando: Boolean,
     onDismiss: () -> Unit,
-    onConfirmar: (String?) -> Unit
+    onConfirmar: (motivoCancelacionId: Int?, motivo: String?) -> Unit
 ) {
-    val requiereMotivoObligatorio = solicitud.estadoId == 2 // ACEPTADA requiere >= 10 caracteres según backend
+    val esAceptada = solicitud.estadoId == 2 // ACEPTADA requiere motivo del combo + >= 10 caracteres
+    var motivoSeleccionado by remember(motivosCancelacion) {
+        mutableStateOf(motivosCancelacion.firstOrNull())
+    }
+    var dropdownExpanded by remember { mutableStateOf(false) }
     var motivo by remember { mutableStateOf("") }
     var errorValidacion by remember { mutableStateOf<String?>(null) }
 
-    AlertDialog(
-        onDismissRequest = { if (!cancelando) onDismiss() },
-        title = {
-            Text(
-                text = "Cancelar solicitud ${solicitud.codigoReserva.orEmpty()}",
-                fontWeight = FontWeight.Bold,
-                fontSize = 17.sp
-            )
-        },
-        text = {
-            Column {
+    val codigo = solicitud.codigoReserva?.takeIf { it.isNotBlank() }
+
+    Dialog(onDismissRequest = { if (!cancelando) onDismiss() }) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(22.dp),
+            color = Color.White,
+            shadowElevation = 8.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp)
+            ) {
                 Text(
-                    text = if (requiereMotivoObligatorio) {
-                        "Este paseo ya fue aceptado por el paseador. Por favor, ingresa el motivo de cancelación (mínimo 10 caracteres):"
-                    } else {
-                        "¿Estás seguro de que deseas cancelar esta solicitud de paseo?"
-                    },
-                    fontSize = 13.sp,
-                    color = Color(0xFF334155)
+                    text = "Cancelar Servicio",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 19.sp,
+                    color = PrimaryDark
                 )
-                Spacer(modifier = Modifier.height(10.dp))
+                if (codigo != null) {
+                    Text(
+                        text = codigo,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = PrimaryOrange
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Selecciona el motivo de cancelación y cuéntanos brevemente lo ocurrido.",
+                    fontSize = 13.sp,
+                    color = Color(0xFF64748B)
+                )
+
+                if (motivosCancelacion.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text(
+                        text = if (esAceptada) "Motivo de cancelación *" else "Motivo de cancelación",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = PrimaryDark
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, Color(0xFFCBD5E1), RoundedCornerShape(12.dp))
+                                .clickable(enabled = !cancelando) { dropdownExpanded = true }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = motivoSeleccionado?.descripcion ?: "Seleccionar motivo...",
+                                fontSize = 13.sp,
+                                color = if (motivoSeleccionado != null) PrimaryDark else Color(0xFF94A3B8),
+                                modifier = Modifier.weight(1f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Icon(
+                                imageVector = Icons.Default.ArrowDropDown,
+                                contentDescription = "Desplegar motivos",
+                                tint = Color(0xFF64748B)
+                            )
+                        }
+
+                        DropdownMenu(
+                            expanded = dropdownExpanded,
+                            onDismissRequest = { dropdownExpanded = false }
+                        ) {
+                            motivosCancelacion.forEach { opcion ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = opcion.descripcion,
+                                            fontSize = 13.sp,
+                                            color = PrimaryDark
+                                        )
+                                    },
+                                    onClick = {
+                                        motivoSeleccionado = opcion
+                                        dropdownExpanded = false
+                                        errorValidacion = null
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Tarjeta informativa de aviso de cancelación / penalidad
+                val esSinPenalidadCliente = !esAceptada || motivoSeleccionado?.id == 4
+                val mensajeAviso = when {
+                    !esAceptada ->
+                        "La solicitud aún no ha sido aceptada por un paseador. Cancelar ahora no genera penalización en tu cuenta."
+                    motivoSeleccionado?.id == 4 ->
+                        "Se registrará que el paseador no responde o tiene retraso. Tu cuenta no recibirá penalización."
+                    else ->
+                        "Si cancelas con menos de 1 hora de anticipación (programado) o después de 3 min de haber sido aceptado (inmediato), podrías recibir +1 punto de penalidad."
+                }
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (esSinPenalidadCliente) Color(0xFFF0FDF4) else Color(0xFFFFF7ED),
+                    border = BorderStroke(
+                        1.dp,
+                        if (esSinPenalidadCliente) Color(0xFFBBF7D0) else Color(0xFFFED7AA)
+                    )
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(
+                            text = "Aviso sobre cancelación",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (esSinPenalidadCliente) Color(0xFF15803D) else Color(0xFFC2410C)
+                        )
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = mensajeAviso,
+                            fontSize = 12.sp,
+                            color = Color(0xFF334155),
+                            lineHeight = 16.sp
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                val requiereComentario = esAceptada || (motivoSeleccionado?.requiereComentario == true && esAceptada)
+                Text(
+                    text = if (requiereComentario) {
+                        "Comentario adicional (10–500 caracteres) *"
+                    } else {
+                        "Comentario adicional (opcional)"
+                    },
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = PrimaryDark
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+
                 OutlinedTextField(
                     value = motivo,
                     onValueChange = {
-                        motivo = it
-                        errorValidacion = null
+                        if (!cancelando && it.length <= 500) {
+                            motivo = it
+                            errorValidacion = null
+                        }
                     },
-                    label = {
-                        Text(if (requiereMotivoObligatorio) "Motivo de cancelación *" else "Motivo (opcional)")
+                    enabled = !cancelando,
+                    placeholder = {
+                        Text(
+                            "Ej. Surgió un imprevisto y no podré entregar a mi mascota",
+                            fontSize = 12.sp,
+                            color = Color(0xFF94A3B8)
+                        )
                     },
-                    placeholder = { Text("Ej. Surgió un imprevisto y no estaré en casa") },
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp)
+                    minLines = 3,
+                    maxLines = 4,
+                    shape = RoundedCornerShape(12.dp),
+                    isError = errorValidacion != null
                 )
+
+                Text(
+                    text = "${motivo.trim().length} / 500",
+                    fontSize = 11.sp,
+                    color = Color(0xFF94A3B8),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    textAlign = TextAlign.End
+                )
+
                 errorValidacion?.let { msg ->
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = msg,
                         color = Color(0xFFDC2626),
                         fontSize = 12.sp
                     )
                 }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val limpio = motivo.trim()
-                    if (requiereMotivoObligatorio && limpio.length < 10) {
-                        errorValidacion = "El motivo es obligatorio y debe tener al menos 10 caracteres."
-                        return@Button
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        enabled = !cancelando,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, Color(0xFFCBD5E1))
+                    ) {
+                        Text("Volver", color = PrimaryDark, fontWeight = FontWeight.SemiBold)
                     }
-                    onConfirmar(limpio.ifBlank { null })
-                },
-                enabled = !cancelando,
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
-            ) {
-                Text("Sí, cancelar", color = Color.White, fontWeight = FontWeight.Bold)
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                enabled = !cancelando
-            ) {
-                Text("Volver")
+
+                    Button(
+                        onClick = {
+                            if (esAceptada && motivosCancelacion.isNotEmpty() && motivoSeleccionado == null) {
+                                errorValidacion = "Debes seleccionar un motivo de cancelación."
+                                return@Button
+                            }
+                            val limpio = motivo.trim()
+                            if (esAceptada && limpio.length < 10) {
+                                errorValidacion = "El comentario es obligatorio y debe tener al menos 10 caracteres."
+                                return@Button
+                            }
+                            onConfirmar(motivoSeleccionado?.id, limpio.ifBlank { null })
+                        },
+                        enabled = !cancelando,
+                        modifier = Modifier
+                            .weight(1.35f)
+                            .height(46.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEA580C))
+                    ) {
+                        if (cancelando) {
+                            CircularProgressIndicator(
+                                color = Color.White,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        } else {
+                            Text(
+                                text = "Confirmar Cancelación",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+                }
             }
         }
-    )
+    }
 }

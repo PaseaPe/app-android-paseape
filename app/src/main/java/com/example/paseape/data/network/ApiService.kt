@@ -53,8 +53,12 @@ import com.example.paseape.data.model.RechazarSolicitudRequest
 import com.example.paseape.data.model.SolicitudPaseoRecorridoResDto
 import com.example.paseape.data.model.SolicitudPaseoResDto
 import com.example.paseape.data.model.UbicacionEnVivoResDto
+import com.example.paseape.data.model.CalificacionResDto
 import com.example.paseape.data.model.DigitalDocumentDto
 import com.example.paseape.data.model.DocumentUrlDto
+import com.example.paseape.data.model.EstadoSancionesCuentaResDto
+import com.example.paseape.data.model.RegistrarCalificacionReqDto
+import com.example.paseape.data.model.ResumenCalificacionesPaseadorResDto
 import okhttp3.MultipartBody
 import retrofit2.Response
 import retrofit2.http.DELETE
@@ -464,5 +468,29 @@ interface ApiService {
         @Path("mascotaUuid") mascotaUuid: String,
         @Part file: MultipartBody.Part
     ): Response<ResponseDto<DocumentUrlDto>>
+
+    // --- SPRINT 4: CALIFICACIONES Y OPINIONES ---
+
+    @POST("calificaciones/solicitudes/{uuid}")
+    suspend fun registrarCalificacion(
+        @Header("Authorization") token: String,
+        @Path("uuid") solicitudUuid: String,
+        @Body body: RegistrarCalificacionReqDto
+    ): Response<ResponseDto<CalificacionResDto>>
+
+    @GET("calificaciones/paseadores/{uuid}")
+    suspend fun obtenerCalificacionesPaseadorPublico(
+        @Header("Authorization") token: String,
+        @Path("uuid") paseadorUuid: String,
+        @Query("page") page: Int = 0,
+        @Query("size") size: Int = 10
+    ): Response<ResponseDto<ResumenCalificacionesPaseadorResDto>>
+
+    // --- SPRINT 4: MI CUENTA / SANCIONES Y PUNTOS ---
+
+    @GET("mi-cuenta/estado-sanciones")
+    suspend fun obtenerMiEstadoSanciones(
+        @Header("Authorization") token: String
+    ): Response<ResponseDto<EstadoSancionesCuentaResDto>>
 
 }

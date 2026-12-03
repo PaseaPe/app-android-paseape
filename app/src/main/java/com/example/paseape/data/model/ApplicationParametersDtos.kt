@@ -18,7 +18,16 @@ data class ApplicationParametersData(
     @SerializedName("tamanos_mascota") val tamanosMascota: List<TamanoMascotaParamDto>? = null,
     @SerializedName("niveles_energia") val nivelesEnergia: List<NivelEnergiaParamDto>? = null,
     @SerializedName("dias_semana") val diasSemana: List<DiaSemanaParamDto>? = null,
-    @SerializedName("bloques_horario") val bloquesHorario: List<BloqueHorarioParamDto>? = null
+    @SerializedName("bloques_horario") val bloquesHorario: List<BloqueHorarioParamDto>? = null,
+    @SerializedName("motivos_cancelacion") val motivosCancelacion: List<TipoMotivoCancelacionParamDto>? = null
+)
+
+data class TipoMotivoCancelacionParamDto(
+    @SerializedName("id") val id: Int,
+    @SerializedName("uuid") val uuid: String? = null,
+    @SerializedName("descripcion") val descripcion: String,
+    @SerializedName("rol_aplicable") val rolAplicable: String? = null,
+    @SerializedName("requiere_comentario") val requiereComentario: Boolean? = true
 )
 
 data class DistritoParamDto(
