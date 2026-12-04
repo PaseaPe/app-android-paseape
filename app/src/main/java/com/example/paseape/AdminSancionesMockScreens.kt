@@ -35,6 +35,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -59,6 +60,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.example.paseape.data.model.UsuarioSancionDto
 import com.example.paseape.ui.theme.BackgroundOffWhite
 import com.example.paseape.ui.theme.PrimaryDark
 import com.example.paseape.ui.theme.PrimaryOrange
@@ -69,6 +71,31 @@ enum class AdminSeccionNav {
     PASEADORES,
     CATALOGOS,
     PERFIL
+}
+
+/** Usuario seleccionado en el listado para ver sus sanciones (HU40). */
+data class AdminSancionesTarget(
+    val nombre: String,
+    val rol: String,
+    val usuarioUuid: String
+)
+
+/** Formatea una fecha ISO (ya en hora Lima desde el backend) para mostrarla. */
+private fun formatearFechaLima(iso: String?): String {
+    if (iso.isNullOrBlank()) return "—"
+    val fecha = iso.substringBefore("T").replace('-', '/')
+    val hora = iso.substringAfter("T", "").take(5)
+    return if (hora.isEmpty()) fecha else "$fecha $hora"
+}
+
+private fun tipoSancionTexto(sancion: UsuarioSancionDto): String {
+    val tipo = when (sancion.tipoSancion) {
+        "PERMANENTE" -> "Bloqueo permanente"
+        "TEMPORAL" -> "Suspensión temporal"
+        else -> "Sanción"
+    }
+    val origen = sancion.origenSancion?.takeIf { it.isNotBlank() }
+    return listOfNotNull(tipo, origen).joinToString(" · ")
 }
 
 /**
@@ -287,23 +314,35 @@ private data class PenalidadAdminMock(
 )
 
 /**
- * SCR_S4_06_Admin_UsuarioSanciones (Mock):
+ * SCR_S4_06_Admin_UsuarioSanciones:
  * Vista administrativa de puntos, penalidades y sanciones de un cliente o paseador.
+ *
+ * Las sanciones (historial, aplicar y levantar) usan los endpoints reales de
+ * HU40. Los puntos y las penalidades siguen en mock porque no existe un
+ * endpoint admin para consultarlos de otro usuario.
  */
 @Composable
 fun AdminUsuarioSancionesScreen(
     nombreUsuario: String,
     rolUsuario: String,
-    onBackClick: () -> Unit
+    uiState: AdminUiState,
+    onBackClick: () -> Unit,
+    onReintentarCargarSanciones: () -> Unit,
+    onAplicarSancion: (
+        tipoSancion: String,
+        duracionHoras: Int?,
+        motivo: String,
+        onExito: () -> Unit
+    ) -> Unit,
+    onLevantarSancion: (
+        sancionUuid: String,
+        motivo: String,
+        onExito: () -> Unit
+    ) -> Unit
 ) {
     val context = LocalContext.current
+    // Mock: no hay endpoint admin para consultar puntos de otro usuario.
     var puntosAcumulados by remember(nombreUsuario) { mutableIntStateOf(5) }
-    var sancionActivaTexto by remember(nombreUsuario) {
-        mutableStateOf<String?>("Suspensión temporal (24h) · Automática por puntos")
-    }
-    var sancionFinTexto by remember(nombreUsuario) {
-        mutableStateOf<String?>("Fin: 28/11/2026 09:30 (Lima)")
-    }
     var penalidades by remember(nombreUsuario) {
         mutableStateOf(
             listOf(
@@ -312,6 +351,10 @@ fun AdminUsuarioSancionesScreen(
             )
         )
     }
+
+    val sanciones = uiState.sanciones
+    val sancionActiva = sanciones.firstOrNull { it.activa == true }
+    val haySancionActiva = sancionActiva != null
 
     var mostrarModalAplicar by remember { mutableStateOf(false) }
     var mostrarModalLevantar by remember { mutableStateOf(false) }
@@ -381,13 +424,13 @@ fun AdminUsuarioSancionesScreen(
                         )
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = if (sancionActivaTexto != null) Color(0xFFFEF2F2) else Color(0xFFECFDF5)
+                            color = if (haySancionActiva) Color(0xFFFEF2F2) else Color(0xFFECFDF5)
                         ) {
                             Text(
-                                text = if (sancionActivaTexto != null) "SUSPENDIDO" else "ACTIVO",
+                                text = if (haySancionActiva) "SUSPENDIDO" else "ACTIVO",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (sancionActivaTexto != null) Color(0xFFDC2626) else Color(0xFF15803D),
+                                color = if (haySancionActiva) Color(0xFFDC2626) else Color(0xFF15803D),
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                             )
                         }
@@ -398,10 +441,16 @@ fun AdminUsuarioSancionesScreen(
                         fontSize = 11.sp,
                         color = Color(0xFF64748B)
                     )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Puntos de demostración · sin endpoint admin.",
+                        fontSize = 10.sp,
+                        color = Color(0xFF94A3B8)
+                    )
                 }
             }
 
-            // 2. PENALIDADES RECIENTES
+            // 2. PENALIDADES RECIENTES (mock: sin endpoint admin)
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
@@ -412,12 +461,30 @@ fun AdminUsuarioSancionesScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = "Penalidades recientes",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = PrimaryDark
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Penalidades recientes",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = PrimaryDark
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = Color(0xFFF1F5F9)
+                        ) {
+                            Text(
+                                text = "DEMO",
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF64748B),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
                     if (penalidades.isEmpty()) {
                         Text(
                             text = "Sin penalidades vigentes.",
@@ -461,7 +528,7 @@ fun AdminUsuarioSancionesScreen(
                 }
             }
 
-            // 3. SANCIÓN ACTIVA
+            // 3. SANCIÓN ACTIVA (endpoint real HU40)
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
@@ -476,44 +543,199 @@ fun AdminUsuarioSancionesScreen(
                         color = PrimaryDark
                     )
                     Spacer(modifier = Modifier.height(6.dp))
-                    if (sancionActivaTexto == null) {
-                        Text(
+                    when {
+                        uiState.sancionesCargando -> Text(
+                            text = "Cargando sanciones…",
+                            fontSize = 12.sp,
+                            color = Color(0xFF64748B)
+                        )
+
+                        uiState.sancionesError != null -> Text(
+                            text = "No se pudo cargar la información de sanciones.",
+                            fontSize = 12.sp,
+                            color = Color(0xFFDC2626)
+                        )
+
+                        sancionActiva == null -> Text(
                             text = "Este usuario no tiene sanciones activas actualmente.",
                             fontSize = 12.sp,
                             color = Color(0xFF15803D)
                         )
-                    } else {
-                        Text(
-                            text = sancionActivaTexto.orEmpty(),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFF334155)
-                        )
-                        sancionFinTexto?.let { fin ->
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(text = fin, fontSize = 12.sp, color = Color(0xFF64748B))
-                        }
-                        Spacer(modifier = Modifier.height(12.dp))
-                        OutlinedButton(
-                            onClick = { mostrarModalLevantar = true },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(44.dp),
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, Color(0xFF16A34A))
-                        ) {
+
+                        else -> {
                             Text(
-                                text = "Levantar Sanción Anticipadamente",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF16A34A)
+                                text = tipoSancionTexto(sancionActiva),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF334155)
                             )
+                            sancionActiva.motivo?.takeIf { it.isNotBlank() }?.let { motivo ->
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(text = motivo, fontSize = 12.sp, color = Color(0xFF64748B))
+                            }
+                            sancionActiva.fechaFin?.let { fin ->
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "Fin: ${formatearFechaLima(fin)} (Lima)",
+                                    fontSize = 12.sp,
+                                    color = Color(0xFF64748B)
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(12.dp))
+                            OutlinedButton(
+                                onClick = { mostrarModalLevantar = true },
+                                enabled = !uiState.levantandoSancion,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(44.dp),
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, Color(0xFF16A34A))
+                            ) {
+                                Text(
+                                    text = "Levantar Sanción Anticipadamente",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF16A34A)
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            // 4. BOTÓN APLICAR SANCIÓN MANUAL
+            // 4. HISTORIAL DE SANCIONES (endpoint real HU40)
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "Historial de sanciones",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = PrimaryDark
+                    )
+                    when {
+                        uiState.sancionesCargando -> Text(
+                            text = "Cargando historial…",
+                            fontSize = 12.sp,
+                            color = Color(0xFF64748B)
+                        )
+
+                        uiState.sancionesError != null -> Column {
+                            Text(
+                                text = uiState.sancionesError.orEmpty(),
+                                fontSize = 12.sp,
+                                color = Color(0xFFDC2626)
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            OutlinedButton(
+                                onClick = onReintentarCargarSanciones,
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text(
+                                    text = "Reintentar",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = PrimaryDark
+                                )
+                            }
+                        }
+
+                        sanciones.isEmpty() -> Text(
+                            text = "Sin sanciones registradas.",
+                            fontSize = 12.sp,
+                            color = Color(0xFF64748B)
+                        )
+
+                        else -> sanciones.forEachIndexed { index, sancion ->
+                            if (index > 0) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(1.dp)
+                                        .background(Color(0xFFE2E8F0))
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                            }
+                            Column {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = tipoSancionTexto(sancion),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFF334155),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    val activa = sancion.activa == true
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = if (activa) Color(0xFFFEF2F2) else Color(0xFFECFDF5)
+                                    ) {
+                                        Text(
+                                            text = if (activa) "ACTIVA" else "LEVANTADA",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (activa) Color(0xFFDC2626) else Color(0xFF15803D),
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                                sancion.motivo?.takeIf { it.isNotBlank() }?.let { motivo ->
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = motivo,
+                                        fontSize = 11.sp,
+                                        color = Color(0xFF64748B)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "Inicio: ${formatearFechaLima(sancion.fechaInicio)}",
+                                    fontSize = 11.sp,
+                                    color = Color(0xFF94A3B8)
+                                )
+                                sancion.fechaFin?.let { fin ->
+                                    Text(
+                                        text = "Fin: ${formatearFechaLima(fin)}",
+                                        fontSize = 11.sp,
+                                        color = Color(0xFF94A3B8)
+                                    )
+                                }
+                                if (sancion.activa != true) {
+                                    sancion.levantadaEl?.let { levantada ->
+                                        Text(
+                                            text = "Levantada: ${formatearFechaLima(levantada)}",
+                                            fontSize = 11.sp,
+                                            color = Color(0xFF94A3B8)
+                                        )
+                                    }
+                                    sancion.motivoLevantamiento?.takeIf { it.isNotBlank() }?.let { motivoLev ->
+                                        Text(
+                                            text = "Levantamiento: $motivoLev",
+                                            fontSize = 11.sp,
+                                            color = Color(0xFF94A3B8)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 5. BOTÓN APLICAR SANCIÓN MANUAL
             Button(
                 onClick = { mostrarModalAplicar = true },
                 modifier = Modifier
@@ -534,38 +756,37 @@ fun AdminUsuarioSancionesScreen(
 
     if (mostrarModalAplicar) {
         AplicarSancionManualModal(
-            onDismiss = { mostrarModalAplicar = false },
+            isEnviando = uiState.aplicandoSancion,
+            onDismiss = { if (!uiState.aplicandoSancion) mostrarModalAplicar = false },
             onConfirmar = { tipo, horas, motivo ->
-                sancionActivaTexto = if (tipo == "PERMANENTE") {
-                    "Bloqueo permanente · Manual ($motivo)"
-                } else {
-                    "Suspensión temporal (${horas}h) · Manual ($motivo)"
+                onAplicarSancion(tipo, horas.toIntOrNull(), motivo) {
+                    mostrarModalAplicar = false
                 }
-                sancionFinTexto = if (tipo == "PERMANENTE") null else "Duración aplicada: $horas horas"
-                mostrarModalAplicar = false
-                Toast.makeText(context, "Sanción aplicada (simulación mock).", Toast.LENGTH_SHORT).show()
             }
         )
     }
 
     if (mostrarModalLevantar) {
         LevantarSancionModal(
-            onDismiss = { mostrarModalLevantar = false },
-            onConfirmar = {
-                sancionActivaTexto = null
-                sancionFinTexto = null
-                mostrarModalLevantar = false
-                Toast.makeText(context, "Sanción levantada (simulación mock).", Toast.LENGTH_SHORT).show()
+            isEnviando = uiState.levantandoSancion,
+            onDismiss = { if (!uiState.levantandoSancion) mostrarModalLevantar = false },
+            onConfirmar = { motivo ->
+                onLevantarSancion(sancionActiva?.uuid.orEmpty(), motivo) {
+                    mostrarModalLevantar = false
+                }
             }
         )
     }
 }
 
 /**
- * MODAL_S4_AplicarSancion (Mock)
+ * MODAL_S4_AplicarSancion.
+ * Valida como `SancionValidator`: TEMPORAL exige 1–8760 horas y el motivo
+ * 10–1000 caracteres.
  */
 @Composable
 fun AplicarSancionManualModal(
+    isEnviando: Boolean = false,
     onDismiss: () -> Unit,
     onConfirmar: (tipoSancion: String, duracionHoras: String, motivo: String) -> Unit
 ) {
@@ -574,7 +795,7 @@ fun AplicarSancionManualModal(
     var motivo by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(onDismissRequest = { if (!isEnviando) onDismiss() }) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(22.dp),
@@ -674,21 +895,37 @@ fun AplicarSancionManualModal(
                 Button(
                     onClick = {
                         val horasNum = horas.toIntOrNull() ?: 0
-                        if (tipo == "TEMPORAL" && horasNum <= 0) {
-                            errorMsg = "Ingresa una duración en horas mayor a 0."
-                        } else if (motivo.trim().length < 5) {
-                            errorMsg = "Ingresa el motivo (mínimo 5 caracteres)."
-                        } else {
-                            onConfirmar(tipo, horas, motivo.trim())
+                        when {
+                            tipo == "TEMPORAL" && (horasNum < 1 || horasNum > 8760) ->
+                                errorMsg = "La duración debe estar entre 1 y 8760 horas."
+
+                            motivo.trim().length < 10 ->
+                                errorMsg = "Ingresa el motivo (mínimo 10 caracteres)."
+
+                            motivo.trim().length > 1000 ->
+                                errorMsg = "El motivo no debe superar los 1000 caracteres."
+
+                            else -> onConfirmar(tipo, horas, motivo.trim())
                         }
                     },
+                    enabled = !isEnviando,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(46.dp),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = PrimaryOrange)
                 ) {
-                    Text("Confirmar Sanción", color = Color.White, fontWeight = FontWeight.Bold)
+                    if (isEnviando) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            color = Color.White,
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Aplicando…", color = Color.White, fontWeight = FontWeight.Bold)
+                    } else {
+                        Text("Confirmar Sanción", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }
@@ -696,17 +933,20 @@ fun AplicarSancionManualModal(
 }
 
 /**
- * MODAL_S4_LevantarSancion (Mock)
+ * MODAL_S4_LevantarSancion.
+ * Valida como `SancionValidator`: el motivo de levantamiento exige 5–255
+ * caracteres.
  */
 @Composable
 fun LevantarSancionModal(
+    isEnviando: Boolean = false,
     onDismiss: () -> Unit,
     onConfirmar: (motivo: String) -> Unit
 ) {
     var motivo by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(onDismissRequest = { if (!isEnviando) onDismiss() }) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(22.dp),
@@ -754,19 +994,34 @@ fun LevantarSancionModal(
                 Spacer(modifier = Modifier.height(16.dp))
                 Button(
                     onClick = {
-                        if (motivo.trim().length < 5) {
-                            errorMsg = "Ingresa el motivo de levantamiento."
-                        } else {
-                            onConfirmar(motivo.trim())
+                        when {
+                            motivo.trim().length < 5 ->
+                                errorMsg = "Ingresa el motivo de levantamiento (mínimo 5 caracteres)."
+
+                            motivo.trim().length > 255 ->
+                                errorMsg = "El motivo no debe superar los 255 caracteres."
+
+                            else -> onConfirmar(motivo.trim())
                         }
                     },
+                    enabled = !isEnviando,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(46.dp),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A))
                 ) {
-                    Text("Confirmar Reactivación", color = Color.White, fontWeight = FontWeight.Bold)
+                    if (isEnviando) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            color = Color.White,
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Levantando…", color = Color.White, fontWeight = FontWeight.Bold)
+                    } else {
+                        Text("Confirmar Reactivación", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }
