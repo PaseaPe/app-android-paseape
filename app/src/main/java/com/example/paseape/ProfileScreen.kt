@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Edit
@@ -108,6 +109,7 @@ fun ProfileScreen(
     fotoProgress: Int? = null,
     fotoError: String? = null,
     onMascotaClick: (MascotaData) -> Unit = {},
+    onVerEstadoCuentaClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Scaffold(
@@ -176,7 +178,8 @@ fun ProfileScreen(
                         isFotoLoading = isFotoLoading,
                         fotoProgress = fotoProgress,
                         fotoError = fotoError,
-                        onMascotaClick = onMascotaClick
+                        onMascotaClick = onMascotaClick,
+                        onVerEstadoCuentaClick = onVerEstadoCuentaClick
                     )
                 }
             }
@@ -314,7 +317,8 @@ fun ProfileSuccessContent(
     isFotoLoading: Boolean,
     fotoProgress: Int?,
     fotoError: String?,
-    onMascotaClick: (MascotaData) -> Unit
+    onMascotaClick: (MascotaData) -> Unit,
+    onVerEstadoCuentaClick: () -> Unit = {}
 ) {
     val detalle = usuario.detalleCliente
     val mascotas = detalle?.mascotas ?: emptyList()
