@@ -1,5 +1,6 @@
 package com.example.paseape
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Menu
@@ -51,6 +53,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,9 +66,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.paseape.data.SessionManager
+import com.example.paseape.data.model.EstadoSancionesCuentaResDto
+import com.example.paseape.data.network.RetrofitClient
 import com.example.paseape.ui.theme.BackgroundOffWhite
 import com.example.paseape.ui.theme.PrimaryDark
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun WalkerDashboardScreen(
@@ -116,6 +124,87 @@ fun WalkerDashboardScreen(
     // Cargar perfil al iniciar
     LaunchedEffect(usuarioUuid) {
         viewModel.cargarPerfil(token = token, usuarioUuid = usuarioUuid)
+    }
+
+    // Overlays del menú hamburguesa: estado de la cuenta y mis reportes
+    // (mismo patrón que el dashboard del dueño).
+    var mostrarEstadoCuenta by remember { mutableStateOf(false) }
+    var estadoSancionesUiState by remember {
+        mutableStateOf<EstadoSancionesUiState>(EstadoSancionesUiState.Loading)
+    }
+    var vistaSuspendidaData by remember { mutableStateOf<EstadoSancionesCuentaResDto?>(null) }
+    var mostrarVistaSuspendida by remember { mutableStateOf(false) }
+    var mostrarMisReportes by remember { mutableStateOf(false) }
+
+    val authHeader = remember(token) {
+        if (token.startsWith("Bearer ")) token else "Bearer $token"
+    }
+    val coroutineScope = rememberCoroutineScope()
+
+    fun cargarEstadoSanciones() {
+        if (authHeader.isBlank()) {
+            estadoSancionesUiState =
+                EstadoSancionesUiState.Error("Tu sesión expiró. Inicia sesión nuevamente.")
+            return
+        }
+        estadoSancionesUiState = EstadoSancionesUiState.Loading
+        coroutineScope.launch(Dispatchers.IO) {
+            try {
+                val res = RetrofitClient.apiService.obtenerMiEstadoSanciones(authHeader)
+                val data = res.body()?.response
+                withContext(Dispatchers.Main) {
+                    estadoSancionesUiState = if (res.isSuccessful && data != null) {
+                        EstadoSancionesUiState.Success(data)
+                    } else {
+                        EstadoSancionesUiState.Error(
+                            "No pudimos obtener el estado de tu cuenta (${res.code()})."
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    estadoSancionesUiState = EstadoSancionesUiState.Error(
+                        "Sin conexión al servidor. Inténtalo nuevamente."
+                    )
+                }
+            }
+        }
+    }
+
+    if (mostrarVistaSuspendida || mostrarEstadoCuenta || mostrarMisReportes) {
+        BackHandler(
+            enabled = mostrarVistaSuspendida || mostrarEstadoCuenta || mostrarMisReportes
+        ) {
+            when {
+                mostrarVistaSuspendida -> mostrarVistaSuspendida = false
+                mostrarEstadoCuenta -> mostrarEstadoCuenta = false
+                mostrarMisReportes -> mostrarMisReportes = false
+            }
+        }
+
+        when {
+            mostrarVistaSuspendida -> CuentaSuspendidaScreen(
+                data = vistaSuspendidaData,
+                onCerrarSesionClick = onLogoutClick,
+                onVolverClick = { mostrarVistaSuspendida = false }
+            )
+
+            mostrarEstadoCuenta -> EstadoCuentaSancionesScreen(
+                uiState = estadoSancionesUiState,
+                onBackClick = { mostrarEstadoCuenta = false },
+                onRetry = { cargarEstadoSanciones() },
+                onVerVistaSuspendida = { data ->
+                    vistaSuspendidaData = data
+                    mostrarVistaSuspendida = true
+                }
+            )
+
+            else -> MisReportesScreen(
+                authHeader = authHeader,
+                onBackClick = { mostrarMisReportes = false }
+            )
+        }
+        return
     }
 
     // El perfil cambia en el backend durante el paseo (paseos completados,
@@ -223,6 +312,11 @@ fun WalkerDashboardScreen(
                     unreadCount = unreadCount,
                     onNotificacionesClick = onNotificacionesClick,
                     onPerfilClick = { selectedTab = 3 },
+                    onEstadoCuentaClick = {
+                        cargarEstadoSanciones()
+                        mostrarEstadoCuenta = true
+                    },
+                    onMisReportesClick = { mostrarMisReportes = true },
                     onLogoutClick = onLogoutClick
                 )
                 1 -> BandejaPaseadorScreen(
@@ -302,7 +396,9 @@ fun WalkerHomeContent(
     onLogoutClick: () -> Unit,
     unreadCount: Int = 0,
     onNotificacionesClick: () -> Unit = {},
-    onPerfilClick: () -> Unit = {}
+    onPerfilClick: () -> Unit = {},
+    onEstadoCuentaClick: () -> Unit = {},
+    onMisReportesClick: () -> Unit = {}
 ) {
     var disponible by remember { mutableStateOf(true) }
     var menuAbierto by remember { mutableStateOf(false) }
@@ -337,6 +433,34 @@ fun WalkerHomeContent(
                                 leadingIcon = {
                                     Icon(
                                         imageVector = Icons.Default.Person,
+                                        contentDescription = null,
+                                        tint = PrimaryDark
+                                    )
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Estado de mi cuenta") },
+                                onClick = {
+                                    menuAbierto = false
+                                    onEstadoCuentaClick()
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Info,
+                                        contentDescription = null,
+                                        tint = PrimaryDark
+                                    )
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Mis Reportes") },
+                                onClick = {
+                                    menuAbierto = false
+                                    onMisReportesClick()
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Flag,
                                         contentDescription = null,
                                         tint = PrimaryDark
                                     )

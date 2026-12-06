@@ -1,5 +1,6 @@
 package com.example.paseape
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.LocationOff
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Star
@@ -31,6 +33,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -104,7 +107,8 @@ data class PaseoResumenUiState(
 fun PaseoResumenPaseadorScreen(
     state: PaseoResumenUiState,
     onVolver: () -> Unit,
-    onReintentar: () -> Unit
+    onReintentar: () -> Unit,
+    onReportarIncidencia: () -> Unit = {}
 ) {
     // Mientras el dedo está sobre el mapa se desactiva el scroll de la pantalla:
     // si no, el scroll padre se queda con el arrastre y el mapa no se mueve.
@@ -114,7 +118,10 @@ fun PaseoResumenPaseadorScreen(
         topBar = { BarraSuperiorResumen() },
         bottomBar = {
             if (!state.cargando && state.error == null) {
-                BarraVolverBandeja(onVolver = onVolver)
+                BarraVolverBandeja(
+                    onVolver = onVolver,
+                    onReportarIncidencia = onReportarIncidencia
+                )
             }
         },
         containerColor = BackgroundOffWhite
@@ -689,23 +696,54 @@ private fun TarjetaRating(calificacion: Double?) {
 }
 
 @Composable
-private fun BarraVolverBandeja(onVolver: () -> Unit) {
+private fun BarraVolverBandeja(
+    onVolver: () -> Unit,
+    onReportarIncidencia: () -> Unit
+) {
     Surface(color = Color.White, shadowElevation = 12.dp) {
-        Button(
-            onClick = onVolver,
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 12.dp)
-                .height(50.dp),
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = PrimaryOrange)
         ) {
-            Text(
-                text = "Volver a la bandeja",
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold
-            )
+            OutlinedButton(
+                onClick = onReportarIncidencia,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.5.dp, PrimaryOrange)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Flag,
+                    contentDescription = null,
+                    tint = PrimaryOrange,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Reportar incidencia",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = PrimaryOrange
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Button(
+                onClick = onVolver,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = PrimaryOrange)
+            ) {
+                Text(
+                    text = "Volver a la bandeja",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
     }
 }

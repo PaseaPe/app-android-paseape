@@ -61,7 +61,6 @@ import com.example.paseape.data.model.EstadoSancionesCuentaResDto
 import com.example.paseape.data.model.RegistrarCalificacionReqDto
 import com.example.paseape.data.model.ReporteDetalleResDto
 import com.example.paseape.data.model.ReporteResumenResDto
-import com.example.paseape.data.model.ResumenCalificacionesPaseadorResDto
 import com.example.paseape.data.model.SolicitudReportableResDto
 import okhttp3.MultipartBody
 import okhttp3.RequestBody

@@ -31,109 +31,44 @@ import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.paseape.data.model.DocumentUrlDto
 import com.example.paseape.data.model.ReporteDetalleResDto
 import com.example.paseape.data.model.ReporteResumenResDto
-import com.example.paseape.data.model.ReporteSeguimientoResDto
+import com.example.paseape.data.network.RetrofitClient
 import com.example.paseape.ui.theme.BackgroundOffWhite
 import com.example.paseape.ui.theme.PrimaryDark
 import com.example.paseape.ui.theme.PrimaryOrange
-
-private val REPORTES_MOCK_DUENO: List<ReporteDetalleResDto> = listOf(
-    ReporteDetalleResDto(
-        uuid = "mock-rep-001",
-        codigoReporte = "REP-202612-0001",
-        titulo = "El paseador finalizó 20 minutos antes de tiempo",
-        descripcion = "El paseo estaba programado para 60 minutos pero regresó a los 40 minutos sin previo aviso.",
-        categoriaId = 3,
-        categoriaDescripcion = "Paseo incompleto",
-        estadoId = 2,
-        estadoDescripcion = "EN_REVISION",
-        codigoReserva = "PAS-202612-014A",
-        reportadoNombre = "Carlos Mendoza",
-        creadoEl = "2026-12-04T15:30:00",
-        evidencias = listOf(
-            DocumentUrlDto(nombreOriginal = "captura_recorrido.jpg")
-        ),
-        seguimientos = listOf(
-            ReporteSeguimientoResDto(
-                uuid = "seg-1",
-                estadoNuevo = "EN_REVISION",
-                comentarioInterno = "Estamos revisando el recorrido GPS y horarios registrados.",
-                visibleUsuario = true,
-                creadoEl = "2026-12-04T17:10:00"
-            )
-        )
-    ),
-    ReporteDetalleResDto(
-        uuid = "mock-rep-002",
-        codigoReporte = "REP-202612-0002",
-        titulo = "Tardanza de 25 minutos en el recojo",
-        descripcion = "El paseador llegó 25 minutos después del inicio del bloque horario acordado.",
-        categoriaId = 2,
-        categoriaDescripcion = "Incumplimiento horario",
-        estadoId = 3,
-        estadoDescripcion = "RESUELTO",
-        resolucionResumen = "Se verificó el retraso en el check-in y se aplicó una advertencia al paseador.",
-        fechaResolucion = "2026-12-03T19:00:00",
-        codigoReserva = "PAS-202612-009B",
-        reportadoNombre = "Luis Paredes",
-        creadoEl = "2026-12-02T10:15:00",
-        seguimientos = listOf(
-            ReporteSeguimientoResDto(
-                uuid = "seg-2",
-                estadoNuevo = "EN_REVISION",
-                comentarioInterno = "Caso asignado al equipo de soporte.",
-                visibleUsuario = true,
-                creadoEl = "2026-12-02T12:00:00"
-            ),
-            ReporteSeguimientoResDto(
-                uuid = "seg-3",
-                estadoNuevo = "RESUELTO",
-                comentarioInterno = "Se emitió resolución y se notificó a ambas partes.",
-                visibleUsuario = true,
-                creadoEl = "2026-12-03T19:00:00"
-            )
-        )
-    ),
-    ReporteDetalleResDto(
-        uuid = "mock-rep-003",
-        codigoReporte = "REP-202612-0003",
-        titulo = "Consulta por cobro duplicado en reserva",
-        descripcion = "Se registró un cargo pendiente adicional al confirmar el paseo.",
-        categoriaId = 5,
-        categoriaDescripcion = "Problema de pago",
-        estadoId = 1,
-        estadoDescripcion = "PENDIENTE",
-        codigoReserva = "PAS-202612-021C",
-        creadoEl = "2026-12-05T11:20:00"
-    )
-)
+import kotlinx.coroutines.launch
 
 @Composable
 fun MisReportesScreen(
-    @Suppress("UNUSED_PARAMETER") authHeader: String,
+    authHeader: String,
     onBackClick: () -> Unit
 ) {
+    val coroutineScope = rememberCoroutineScope()
     var reporteSeleccionadoUuid by remember { mutableStateOf<String?>(null) }
 
     if (reporteSeleccionadoUuid != null) {
@@ -146,29 +81,51 @@ fun MisReportesScreen(
         return
     }
 
-    val reportes = remember {
-        REPORTES_MOCK_DUENO.map { det ->
-            ReporteResumenResDto(
-                uuid = det.uuid.orEmpty(),
-                codigoReporte = det.codigoReporte,
-                titulo = det.titulo,
-                categoriaId = det.categoriaId,
-                categoriaDescripcion = det.categoriaDescripcion,
-                estadoId = det.estadoId,
-                estadoDescripcion = det.estadoDescripcion,
-                reportadoNombre = det.reportadoNombre,
-                codigoReserva = det.codigoReserva,
-                creadoEl = det.creadoEl
-            )
+    var reportes by remember { mutableStateOf<List<ReporteResumenResDto>>(emptyList()) }
+    var cargando by remember { mutableStateOf(true) }
+    var errorCarga by remember { mutableStateOf<String?>(null) }
+    // Cambiarlo dispara la recarga (botón de actualizar y filtro por estado).
+    var versionCarga by remember { mutableStateOf(0) }
+    var filtroEstado by remember { mutableStateOf<Int?>(null) }
+
+    fun cargarReportes() {
+        cargando = true
+        errorCarga = null
+        coroutineScope.launch {
+            try {
+                val res = RetrofitClient.apiService.listarMisReportes(
+                    token = authHeader,
+                    estadoId = null,
+                    page = 0,
+                    size = 50
+                )
+                val items = res.body()?.response?.items.orEmpty()
+                if (res.isSuccessful) {
+                    reportes = items
+                    cargando = false
+                } else {
+                    cargando = false
+                    errorCarga = "No pudimos cargar tus reportes (${res.code()})."
+                }
+            } catch (e: Exception) {
+                cargando = false
+                errorCarga = "Sin conexión al servidor. Inténtalo nuevamente."
+            }
         }
     }
-    var filtroEstado by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(authHeader, versionCarga) {
+        if (authHeader.isBlank()) {
+            cargando = false
+            errorCarga = "Tu sesión expiró. Inicia sesión nuevamente."
+        } else {
+            cargarReportes()
+        }
+    }
 
     val reportesFiltrados = remember(reportes, filtroEstado) {
         if (filtroEstado == null) reportes
-        else reportes.filter {
-            it.estadoDescripcion.equals(filtroEstado, ignoreCase = true)
-        }
+        else reportes.filter { it.estadoId == filtroEstado }
     }
 
     Scaffold(
@@ -201,7 +158,7 @@ fun MisReportesScreen(
                             color = Color(0xFF64748B)
                         )
                     }
-                    IconButton(onClick = { /* Mock local */ }) {
+                    IconButton(onClick = { versionCarga++ }) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
                             contentDescription = "Actualizar",
@@ -221,10 +178,10 @@ fun MisReportesScreen(
         ) {
             val opcionesFiltro = listOf(
                 null to "Todos",
-                "PENDIENTE" to "Pendiente",
-                "EN_REVISION" to "En revisión",
-                "RESUELTO" to "Resuelto",
-                "DESCARTADO" to "Descartado"
+                1 to "Pendiente",
+                2 to "En revisión",
+                3 to "Resuelto",
+                4 to "Descartado"
             )
             Row(
                 modifier = Modifier
@@ -253,8 +210,43 @@ fun MisReportesScreen(
                 }
             }
 
-            if (reportesFiltrados.isEmpty()) {
-                Box(
+            when {
+                cargando -> Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(color = PrimaryDark)
+                }
+
+                errorCarga != null -> Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = errorCarga.orEmpty(),
+                            fontSize = 13.sp,
+                            color = Color(0xFFDC2626),
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        OutlinedButton(
+                            onClick = { versionCarga++ },
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text(
+                                text = "Reintentar",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = PrimaryDark
+                            )
+                        }
+                    }
+                }
+
+                reportesFiltrados.isEmpty() -> Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(24.dp),
@@ -286,8 +278,8 @@ fun MisReportesScreen(
                         )
                     }
                 }
-            } else {
-                LazyColumn(
+
+                else -> LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -376,13 +368,116 @@ private fun ReporteResumenCard(
 
 @Composable
 fun DetalleMiReporteScreen(
-    @Suppress("UNUSED_PARAMETER") authHeader: String,
+    authHeader: String,
     reporteUuid: String,
     onBackClick: () -> Unit
 ) {
-    val rep = remember(reporteUuid) {
-        REPORTES_MOCK_DUENO.firstOrNull { it.uuid == reporteUuid } ?: REPORTES_MOCK_DUENO.first()
+    var detalle by remember { mutableStateOf<ReporteDetalleResDto?>(null) }
+    var cargando by remember { mutableStateOf(true) }
+    var errorCarga by remember { mutableStateOf<String?>(null) }
+    var versionCarga by remember { mutableStateOf(0) }
+
+    LaunchedEffect(reporteUuid, versionCarga) {
+        cargando = true
+        errorCarga = null
+        try {
+            val res = RetrofitClient.apiService.obtenerMiDetalleReporte(
+                token = authHeader,
+                uuid = reporteUuid
+            )
+            val data = res.body()?.response
+            if (res.isSuccessful && data != null) {
+                detalle = data
+                cargando = false
+            } else {
+                cargando = false
+                errorCarga = "No pudimos cargar el reporte (${res.code()})."
+            }
+        } catch (e: Exception) {
+            cargando = false
+            errorCarga = "Sin conexión al servidor. Inténtalo nuevamente."
+        }
     }
+
+    if (cargando) {
+        Scaffold(containerColor = BackgroundOffWhite) { paddingValues ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(color = PrimaryDark)
+            }
+        }
+        return
+    }
+
+    val reporteActual = detalle
+    if (reporteActual == null || errorCarga != null) {
+        Scaffold(
+            topBar = {
+                Surface(color = Color.White, shadowElevation = 1.dp) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = onBackClick) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Volver",
+                                tint = PrimaryDark
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Detalle de Reporte",
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = PrimaryDark
+                            )
+                        }
+                    }
+                }
+            },
+            containerColor = BackgroundOffWhite
+        ) { paddingValues ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues)
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = errorCarga ?: "No pudimos cargar el reporte.",
+                        fontSize = 13.sp,
+                        color = Color(0xFFDC2626),
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedButton(
+                        onClick = { versionCarga++ },
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text(
+                            text = "Reintentar",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = PrimaryDark
+                        )
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    val rep = reporteActual
     val (bgEstado, txtEstado) = coloresEstadoReporte(rep.estadoDescripcion)
 
     Scaffold(
