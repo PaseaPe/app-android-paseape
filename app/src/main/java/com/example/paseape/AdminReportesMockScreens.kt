@@ -60,6 +60,7 @@ import com.example.paseape.data.model.ReporteResumenResDto
 import com.example.paseape.data.network.ApiErrorContext
 import com.example.paseape.data.network.ApiErrorMapper
 import com.example.paseape.data.network.RetrofitClient
+import com.example.paseape.ui.components.EvidenciasReporteCard
 import com.example.paseape.ui.theme.BackgroundOffWhite
 import com.example.paseape.ui.theme.PrimaryDark
 import com.example.paseape.ui.theme.PrimaryOrange
@@ -570,7 +571,10 @@ fun AdminDetalleReporteScreen(
                         }
                     }
 
-                    // 2. HISTORIAL DE SEGUIMIENTO
+                    // 2. EVIDENCIAS ADJUNTAS
+                    EvidenciasReporteCard(evidencias = reporte.evidencias.orEmpty())
+
+                    // 3. HISTORIAL DE SEGUIMIENTO
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp),
@@ -610,7 +614,7 @@ fun AdminDetalleReporteScreen(
                         }
                     }
 
-                    // 3. RESOLVER / ACTUALIZAR ESTADO
+                    // 4. RESOLVER / ACTUALIZAR ESTADO
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp),
@@ -740,20 +744,12 @@ fun AdminDetalleReporteScreen(
                                 shape = RoundedCornerShape(14.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = PrimaryOrange)
                             ) {
-                                if (guardando) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.height(18.dp),
-                                        color = Color.White,
-                                        strokeWidth = 2.dp
-                                    )
-                                } else {
-                                    Text(
-                                        text = "Guardar Gestión y Notificar",
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 14.sp
-                                    )
-                                }
+                                Text(
+                                    text = "Guardar Gestión y Notificar",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp
+                                )
                             }
 
                             if (!resumenValido) {
