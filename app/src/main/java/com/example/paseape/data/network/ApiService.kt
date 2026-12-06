@@ -65,6 +65,7 @@ import com.example.paseape.data.model.DocumentUrlDto
 import com.example.paseape.data.model.EstadoSancionesCuentaResDto
 import com.example.paseape.data.model.RegistrarCalificacionReqDto
 import com.example.paseape.data.model.ReporteDetalleResDto
+import com.example.paseape.data.model.GestionarReporteReqDto
 import com.example.paseape.data.model.ReporteResumenResDto
 import com.example.paseape.data.model.SolicitudReportableResDto
 import okhttp3.MultipartBody
@@ -610,6 +611,32 @@ interface ApiService {
         @Header("Authorization") token: String,
         @Part("data") data: RequestBody,
         @Part evidencias: List<MultipartBody.Part> = emptyList()
+    ): Response<ResponseDto<ReporteDetalleResDto>>
+
+    // --- SPRINT 4: BANDEJA Y GESTIÓN DE REPORTES (ADMIN, HU37) ---
+
+    @GET("admin/reportes")
+    suspend fun listarReportesAdmin(
+        @Header("Authorization") token: String,
+        @Query("estado_id") estadoId: Int? = null,
+        @Query("categoria_id") categoriaId: Int? = null,
+        @Query("fecha_desde") fechaDesde: String? = null,
+        @Query("fecha_hasta") fechaHasta: String? = null,
+        @Query("page") page: Int = 0,
+        @Query("size") size: Int = 50
+    ): Response<ResponseDto<PageResponseDto<ReporteResumenResDto>>>
+
+    @GET("admin/reportes/{uuid}")
+    suspend fun obtenerDetalleReporteAdmin(
+        @Header("Authorization") token: String,
+        @Path("uuid") uuid: String
+    ): Response<ResponseDto<ReporteDetalleResDto>>
+
+    @PATCH("admin/reportes/{uuid}/gestionar")
+    suspend fun gestionarReporteAdmin(
+        @Header("Authorization") token: String,
+        @Path("uuid") uuid: String,
+        @Body request: GestionarReporteReqDto
     ): Response<ResponseDto<ReporteDetalleResDto>>
 
 }

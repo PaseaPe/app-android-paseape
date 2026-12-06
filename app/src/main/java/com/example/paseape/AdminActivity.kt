@@ -105,22 +105,22 @@ fun AdminScreen(
 
     var drawerAbierto by remember { mutableStateOf(false) }
     var seccionActual by remember { mutableStateOf(AdminSeccionNav.PASEADORES) }
-    var reportesMock by remember { mutableStateOf(crearReportesMockIniciales()) }
-    var reporteSeleccionado by remember { mutableStateOf<ReporteAdminMock?>(null) }
+    var reporteSeleccionadoUuid by remember { mutableStateOf<String?>(null) }
+    var reportesFiltro by remember { mutableStateOf<Int?>(null) }
     var usuarioSancionesTarget by remember { mutableStateOf<AdminSancionesTarget?>(null) }
-
-    val pendientesCount = remember(reportesMock) {
-        reportesMock.count { it.estado == EstadoReporteMock.PENDIENTE }
-    }
 
     /** Navegación a una sección principal desde el menú o la barra inferior. */
     val navASeccion: (AdminSeccionNav) -> Unit = { nueva ->
-        reporteSeleccionado = null
+        reporteSeleccionadoUuid = null
         usuarioSancionesTarget = null
         seccionActual = nueva
         if (nueva == AdminSeccionNav.PASEADORES) viewModel.selectTab(0)
         if (nueva == AdminSeccionNav.CLIENTES) viewModel.selectTab(1)
         if (nueva == AdminSeccionNav.CATALOGOS) viewModel.cargarCatalogo(authToken)
+        if (nueva == AdminSeccionNav.REPORTES) {
+            reportesFiltro = null
+            viewModel.cargarReportes(authToken)
+        }
     }
 
     LaunchedEffect(authToken) {
@@ -142,13 +142,13 @@ fun AdminScreen(
     BackHandler(
         enabled = drawerAbierto ||
             usuarioSancionesTarget != null ||
-            reporteSeleccionado != null ||
+            reporteSeleccionadoUuid != null ||
             seccionActual != AdminSeccionNav.PASEADORES && seccionActual != AdminSeccionNav.CLIENTES
     ) {
         when {
             drawerAbierto -> drawerAbierto = false
             usuarioSancionesTarget != null -> usuarioSancionesTarget = null
-            reporteSeleccionado != null -> reporteSeleccionado = null
+            reporteSeleccionadoUuid != null -> reporteSeleccionadoUuid = null
             else -> seccionActual = if (uiState.selectedTab == 0) AdminSeccionNav.PASEADORES else AdminSeccionNav.CLIENTES
         }
     }
@@ -187,38 +187,44 @@ fun AdminScreen(
                 )
             }
 
-            reporteSeleccionado != null -> {
+            reporteSeleccionadoUuid != null -> {
                 AdminDetalleReporteScreen(
-                    reporte = reporteSeleccionado!!,
-                    onBackClick = { reporteSeleccionado = null },
-                    onGuardarGestion = { nuevoEstado, resumen, aplicarPenalidad ->
-                        val actual = reporteSeleccionado!!
-                        val notaPenalidad = if (aplicarPenalidad) " (+5 pts penalidad grave)" else ""
-                        val nuevoHito = SeguimientoReporteMock(
-                            fechaHora = "Ahora",
-                            detalle = "Actualizado a ${nuevoEstado.etiqueta}$notaPenalidad"
-                        )
-                        val actualizado = actual.copy(
-                            estado = nuevoEstado,
+                    reporteUuid = reporteSeleccionadoUuid!!,
+                    guardando = uiState.gestionandoReporte,
+                    onBackClick = { reporteSeleccionadoUuid = null },
+                    onGuardarGestion = { estadoNuevoId, resumen, aplicarPenalidad ->
+                        viewModel.gestionarReporte(
+                            token = authToken,
+                            reporteUuid = reporteSeleccionadoUuid!!,
+                            estadoNuevoId = estadoNuevoId,
+                            comentarioInterno = resumen,
                             resolucionResumen = resumen,
-                            historial = actual.historial + nuevoHito
+                            aplicarPenalidadGrave = aplicarPenalidad,
+                            onExito = {
+                                reportesFiltro = null
+                                reporteSeleccionadoUuid = null
+                            }
                         )
-                        reportesMock = reportesMock.map {
-                            if (it.codigo == actual.codigo) actualizado else it
-                        }
-                        reporteSeleccionado = null
                     }
                 )
             }
 
             seccionActual == AdminSeccionNav.REPORTES -> {
                 AdminBandejaReportesScreen(
-                    reportes = reportesMock,
+                    reportes = uiState.reportes,
+                    cargando = uiState.reportesCargando,
+                    error = uiState.reportesError,
+                    filtroActual = reportesFiltro,
                     onBackClick = {
                         seccionActual = if (uiState.selectedTab == 0) AdminSeccionNav.PASEADORES else AdminSeccionNav.CLIENTES
                     },
                     onMenuClick = { drawerAbierto = true },
-                    onReporteClick = { reporteSeleccionado = it }
+                    onReintentar = { viewModel.cargarReportes(authToken, reportesFiltro) },
+                    onCargarFiltro = { estadoId ->
+                        reportesFiltro = estadoId
+                        viewModel.cargarReportes(authToken, estadoId)
+                    },
+                    onReporteClick = { reporteSeleccionadoUuid = it }
                 )
             }
 
@@ -455,7 +461,7 @@ fun AdminScreen(
         if (drawerAbierto) {
             AdminNavDrawerOverlay(
                 seccionActiva = seccionActual,
-                reportesPendientesCount = pendientesCount,
+                reportesPendientesCount = uiState.reportesPendientesCount,
                 onDismiss = { drawerAbierto = false },
                 onSelectSeccion = { nueva ->
                     drawerAbierto = false

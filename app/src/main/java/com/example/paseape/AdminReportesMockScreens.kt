@@ -1,8 +1,6 @@
 package com.example.paseape
 
-import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -17,9 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -35,6 +31,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -44,124 +41,73 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.paseape.data.SessionManager
+import com.example.paseape.data.model.ReporteDetalleResDto
+import com.example.paseape.data.model.ReporteResumenResDto
+import com.example.paseape.data.network.ApiErrorContext
+import com.example.paseape.data.network.ApiErrorMapper
+import com.example.paseape.data.network.RetrofitClient
 import com.example.paseape.ui.theme.BackgroundOffWhite
 import com.example.paseape.ui.theme.PrimaryDark
 import com.example.paseape.ui.theme.PrimaryOrange
 
-enum class EstadoReporteMock(val etiqueta: String, val codigoBackend: String) {
-    PENDIENTE("Pendiente", "PENDIENTE"),
-    EN_REVISION("En Revisión", "EN_REVISION"),
-    RESUELTO("Resuelto", "RESUELTO"),
-    DESESTIMADO("Desestimado", "DESESTIMADO")
+/**
+ * Estados de reporte (HU37). El enum se usa solo para etiquetas y colores;
+ * los datos reales vienen del backend en `estado_id` / `estado_descripcion`.
+ */
+enum class EstadoReporteMock(val etiqueta: String, val idBackend: Int) {
+    PENDIENTE("Pendiente", 1),
+    EN_REVISION("En Revisión", 2),
+    RESUELTO("Resuelto", 3),
+    DESESTIMADO("Descartado", 4)
 }
 
-data class SeguimientoReporteMock(
-    val fechaHora: String,
-    val detalle: String
-)
+/** Traduce el `estado_id` del backend al estado de presentación. */
+private fun estadoReporteDe(estadoId: Int?): EstadoReporteMock =
+    EstadoReporteMock.values().firstOrNull { it.idBackend == estadoId }
+        ?: EstadoReporteMock.PENDIENTE
 
-data class ReporteAdminMock(
-    val codigo: String,
-    val titulo: String,
-    val categoria: String,
-    val fechaHora: String,
-    val prioridad: String,
-    val estado: EstadoReporteMock,
-    val reportante: String,
-    val reportado: String,
-    val codigoPaseo: String,
-    val fotosAdjuntas: Int,
-    val descripcion: String,
-    val resolucionResumen: String = "",
-    val historial: List<SeguimientoReporteMock>
-)
-
-fun crearReportesMockIniciales(): List<ReporteAdminMock> = listOf(
-    ReporteAdminMock(
-        codigo = "REP-202611-0014",
-        titulo = "Paseador jaló fuerte la correa en parque",
-        categoria = "Maltrato o riesgo de mascota",
-        fechaHora = "27/11/2026 09:15",
-        prioridad = "Alta",
-        estado = EstadoReporteMock.PENDIENTE,
-        reportante = "Diego Aparicio (Cliente)",
-        reportado = "Roberto Gómez (Paseador)",
-        codigoPaseo = "PAS-PROG-202611-032A",
-        fotosAdjuntas = 2,
-        descripcion = "Durante el paseo se observó trato brusco con la correa al cruzar la avenida.",
-        historial = listOf(
-            SeguimientoReporteMock("27/11 09:15", "Reporte recibido (Pendiente)"),
-            SeguimientoReporteMock("27/11 09:30", "Asignado a Carlos Ruiz (En revisión)")
-        )
-    ),
-    ReporteAdminMock(
-        codigo = "REP-202611-0013",
-        titulo = "Servicio finalizado 25 min antes de lo pagado",
-        categoria = "Paseo incompleto",
-        fechaHora = "26/11/2026 19:40",
-        prioridad = "Media",
-        estado = EstadoReporteMock.EN_REVISION,
-        reportante = "Maria Andrade (Cliente)",
-        reportado = "Marcos Perez (Paseador)",
-        codigoPaseo = "PAS-INM-202611-019F",
-        fotosAdjuntas = 1,
-        descripcion = "El recorrido terminó a los 35 minutos aunque se contrató el bloque de 60 minutos.",
-        historial = listOf(
-            SeguimientoReporteMock("26/11 19:40", "Reporte recibido (Pendiente)"),
-            SeguimientoReporteMock("26/11 20:05", "En revisión de traza GPS")
-        )
-    ),
-    ReporteAdminMock(
-        codigo = "REP-202611-0010",
-        titulo = "Diferencia en cobro en efectivo",
-        categoria = "Problema de pago",
-        fechaHora = "24/11/2026 14:10",
-        prioridad = "Media",
-        estado = EstadoReporteMock.RESUELTO,
-        reportante = "Valeria Mendoza (Cliente)",
-        reportado = "Luis Torres (Paseador)",
-        codigoPaseo = "PAS-PROG-202611-011B",
-        fotosAdjuntas = 0,
-        descripcion = "Se aclaró el monto correspondiente a la tarifa snapshot registrada.",
-        resolucionResumen = "Se validó el recibo digital y se regularizó la diferencia.",
-        historial = listOf(
-            SeguimientoReporteMock("24/11 14:10", "Reporte recibido (Pendiente)"),
-            SeguimientoReporteMock("24/11 16:00", "Resuelto por Administrador")
-        )
-    )
-)
+/** Formatea una fecha ISO (ya en hora Lima desde el backend) para mostrarla. */
+private fun formatearFechaLima(iso: String?): String {
+    if (iso.isNullOrBlank()) return "—"
+    val fecha = iso.substringBefore("T").replace('-', '/')
+    val hora = iso.substringAfter("T", "").take(5)
+    return if (hora.isEmpty()) fecha else "$fecha $hora"
+}
 
 /**
- * SCR_S4_04_Admin_BandejaReportes (Mock):
- * Bandeja de incidencias y reclamos con filtros por estado.
+ * SCR_S4_04_Admin_BandejaReportes:
+ * Bandeja de incidencias y reclamos con filtros por estado (HU37).
+ *
+ * @param filtroActual `estado_id` activo (null = Todos), para conservar el
+ *   chip seleccionado al volver del detalle.
+ * @param onCargarFiltro recarga la bandeja con el `estado_id` indicado.
  */
 @Composable
 fun AdminBandejaReportesScreen(
-    reportes: List<ReporteAdminMock>,
+    reportes: List<ReporteResumenResDto>,
+    cargando: Boolean,
+    error: String?,
+    filtroActual: Int?,
     onBackClick: () -> Unit,
     onMenuClick: () -> Unit,
-    onReporteClick: (ReporteAdminMock) -> Unit
+    onReintentar: () -> Unit,
+    onCargarFiltro: (estadoId: Int?) -> Unit,
+    onReporteClick: (reporteUuid: String) -> Unit
 ) {
-    var filtroSeleccionado by remember { mutableStateOf<EstadoReporteMock?>(null) }
-
-    val reportesFiltrados = remember(reportes, filtroSeleccionado) {
-        if (filtroSeleccionado == null) reportes
-        else reportes.filter { it.estado == filtroSeleccionado }
-    }
-
     Scaffold(
         topBar = {
             Surface(color = Color.White, shadowElevation = 1.dp) {
@@ -210,7 +156,7 @@ fun AdminBandejaReportesScreen(
                 .padding(paddingValues)
                 .navigationBarsPadding()
         ) {
-            // Chips de filtro
+            // Chips de filtro por estado_id
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -220,44 +166,78 @@ fun AdminBandejaReportesScreen(
             ) {
                 FiltroChipReporte(
                     texto = "Todos",
-                    selected = filtroSeleccionado == null,
+                    selected = filtroActual == null,
                     selectedBg = PrimaryDark,
                     selectedText = Color.White,
-                    onClick = { filtroSeleccionado = null }
+                    onClick = { onCargarFiltro(null) }
                 )
-                FiltroChipReporte(
-                    texto = "Pendiente",
-                    selected = filtroSeleccionado == EstadoReporteMock.PENDIENTE,
-                    selectedBg = Color(0xFFFFF7ED),
-                    selectedText = PrimaryOrange,
-                    onClick = { filtroSeleccionado = EstadoReporteMock.PENDIENTE }
-                )
-                FiltroChipReporte(
-                    texto = "En Revisión",
-                    selected = filtroSeleccionado == EstadoReporteMock.EN_REVISION,
-                    selectedBg = Color(0xFFEFF6FF),
-                    selectedText = Color(0xFF1D4ED8),
-                    onClick = { filtroSeleccionado = EstadoReporteMock.EN_REVISION }
-                )
-                FiltroChipReporte(
-                    texto = "Resuelto",
-                    selected = filtroSeleccionado == EstadoReporteMock.RESUELTO,
-                    selectedBg = Color(0xFFECFDF5),
-                    selectedText = Color(0xFF15803D),
-                    onClick = { filtroSeleccionado = EstadoReporteMock.RESUELTO }
-                )
+                EstadoReporteMock.values().forEach { estado ->
+                    val (chipBg, chipText) = coloresEstadoReporte(estado)
+                    FiltroChipReporte(
+                        texto = estado.etiqueta,
+                        selected = filtroActual == estado.idBackend,
+                        selectedBg = chipBg,
+                        selectedText = chipText,
+                        onClick = { onCargarFiltro(estado.idBackend) }
+                    )
+                }
             }
 
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(reportesFiltrados, key = { it.codigo }) { reporte ->
-                    ReporteAdminCard(
-                        reporte = reporte,
-                        onClick = { onReporteClick(reporte) }
+            when {
+                cargando -> Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(color = PrimaryOrange)
+                }
+
+                error != null -> Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.padding(horizontal = 32.dp)
+                    ) {
+                        Text(
+                            text = error,
+                            fontSize = 13.sp,
+                            color = Color(0xFF64748B),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                        Button(
+                            onClick = onReintentar,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = PrimaryOrange)
+                        ) {
+                            Text("Reintentar", color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                reportes.isEmpty() -> Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "No hay reportes para este filtro.",
+                        fontSize = 13.sp,
+                        color = Color(0xFF64748B)
                     )
+                }
+
+                else -> LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(reportes, key = { it.uuid }) { reporte ->
+                        ReporteAdminCard(
+                            reporte = reporte,
+                            onClick = { onReporteClick(reporte.uuid) }
+                        )
+                    }
                 }
             }
         }
@@ -290,15 +270,11 @@ private fun FiltroChipReporte(
 
 @Composable
 private fun ReporteAdminCard(
-    reporte: ReporteAdminMock,
+    reporte: ReporteResumenResDto,
     onClick: () -> Unit
 ) {
-    val (estadoBg, estadoText) = coloresEstadoReporte(reporte.estado)
-    val (prioBg, prioText) = if (reporte.prioridad.equals("Alta", ignoreCase = true)) {
-        Color(0xFFFEF2F2) to Color(0xFFDC2626)
-    } else {
-        Color(0xFFFFF7ED) to PrimaryOrange
-    }
+    val estado = estadoReporteDe(reporte.estadoId)
+    val (estadoBg, estadoText) = coloresEstadoReporte(estado)
 
     Card(
         modifier = Modifier
@@ -319,37 +295,26 @@ private fun ReporteAdminCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = reporte.codigo,
+                    text = reporte.codigoReporte ?: "—",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     color = PrimaryOrange
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Surface(shape = RoundedCornerShape(10.dp), color = prioBg) {
-                        Text(
-                            text = reporte.prioridad,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = prioText,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
-                    }
-                    Surface(shape = RoundedCornerShape(10.dp), color = estadoBg) {
-                        Text(
-                            text = reporte.estado.codigoBackend,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = estadoText,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
-                    }
+                Surface(shape = RoundedCornerShape(10.dp), color = estadoBg) {
+                    Text(
+                        text = reporte.estadoDescripcion ?: estado.etiqueta,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = estadoText,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
                 }
             }
 
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = reporte.titulo,
+                text = reporte.titulo ?: "Reporte sin título",
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
                 color = PrimaryDark
@@ -358,7 +323,8 @@ private fun ReporteAdminCard(
             Spacer(modifier = Modifier.height(4.dp))
 
             Text(
-                text = "${reporte.categoria} · ${reporte.fechaHora}",
+                text = "${reporte.categoriaDescripcion ?: "Sin categoría"} · " +
+                    formatearFechaLima(reporte.creadoEl),
                 fontSize = 12.sp,
                 color = Color(0xFF64748B)
             )
@@ -367,32 +333,68 @@ private fun ReporteAdminCard(
 }
 
 /**
- * SCR_S4_05_Admin_DetalleReporte (Mock):
- * Detalle del caso, historial de seguimiento y formulario de resolución.
+ * SCR_S4_05_Admin_DetalleReporte:
+ * Detalle del caso (cargado por uuid desde `GET admin/reportes/{uuid}`),
+ * historial de seguimiento y formulario de gestión (HU37).
  */
 @Composable
 fun AdminDetalleReporteScreen(
-    reporte: ReporteAdminMock,
+    reporteUuid: String,
+    guardando: Boolean,
     onBackClick: () -> Unit,
-    onGuardarGestion: (nuevoEstado: EstadoReporteMock, resumen: String, aplicarPenalidadGrave: Boolean) -> Unit
+    onGuardarGestion: (
+        estadoNuevoId: Int,
+        resumenResumen: String,
+        aplicarPenalidadGrave: Boolean
+    ) -> Unit
 ) {
     val context = LocalContext.current
-    var nuevoEstado by remember(reporte) {
-        mutableStateOf(
-            if (reporte.estado == EstadoReporteMock.PENDIENTE) EstadoReporteMock.RESUELTO else reporte.estado
-        )
+    var detalle by remember(reporteUuid) { mutableStateOf<ReporteDetalleResDto?>(null) }
+    var cargando by remember(reporteUuid) { mutableStateOf(true) }
+    var error by remember(reporteUuid) { mutableStateOf<String?>(null) }
+    var intento by remember(reporteUuid) { mutableStateOf(0) }
+
+    suspend fun cargarDetalle() {
+        cargando = true
+        error = null
+        try {
+            val token = SessionManager.getAuthHeader(context)
+            val response = RetrofitClient.apiService.obtenerDetalleReporteAdmin(
+                token = token,
+                uuid = reporteUuid
+            )
+            val body = response.body()?.response
+            if (response.isSuccessful && body != null) {
+                detalle = body
+            } else {
+                error = ApiErrorMapper.fromResponse(response, ApiErrorContext.ADMIN)
+            }
+        } catch (e: Exception) {
+            error = ApiErrorMapper.fromThrowable(e, ApiErrorContext.ADMIN)
+        } finally {
+            cargando = false
+        }
     }
-    var dropdownExpanded by remember { mutableStateOf(false) }
-    var resumenResolucion by remember(reporte) {
+
+    LaunchedEffect(reporteUuid, intento) { cargarDetalle() }
+
+    val estadoActual = detalle?.let { estadoReporteDe(it.estadoId) }
+    var nuevoEstado by remember(detalle) {
         mutableStateOf(
-            reporte.resolucionResumen.ifBlank {
-                "Se verificaron las evidencias y se procedió con sanción preventiva."
+            if (estadoActual == null || estadoActual == EstadoReporteMock.PENDIENTE) {
+                EstadoReporteMock.RESUELTO
+            } else {
+                estadoActual
             }
         )
     }
-    var aplicarPenalidadGrave by remember(reporte) { mutableStateOf(false) }
+    var dropdownExpanded by remember(detalle) { mutableStateOf(false) }
+    var resumenResolucion by remember(detalle) {
+        mutableStateOf(detalle?.resolucionResumen.orEmpty())
+    }
+    var aplicarPenalidadGrave by remember(detalle) { mutableStateOf(false) }
 
-    val (estadoBg, estadoText) = coloresEstadoReporte(reporte.estado)
+    val resumenValido = resumenResolucion.trim().length >= 5
 
     Scaffold(
         topBar = {
@@ -413,7 +415,7 @@ fun AdminDetalleReporteScreen(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = reporte.codigo,
+                            text = detalle?.codigoReporte ?: "Detalle del reporte",
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
                             color = PrimaryDark
@@ -429,234 +431,340 @@ fun AdminDetalleReporteScreen(
         },
         containerColor = BackgroundOffWhite
     ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            // 1. TARJETA RESUMEN DEL REPORTE
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        when {
+            cargando && detalle == null -> Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues),
+                contentAlignment = Alignment.Center
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                CircularProgressIndicator(color = PrimaryOrange)
+            }
+
+            error != null && detalle == null -> Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.padding(horizontal = 32.dp)
+                ) {
+                    Text(
+                        text = error ?: "No pudimos cargar el reporte.",
+                        fontSize = 13.sp,
+                        color = Color(0xFF64748B),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                    Button(
+                        onClick = { intento++ },
+                        enabled = !cargando,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryOrange)
                     ) {
-                        Text(
-                            text = reporte.categoria,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = PrimaryOrange,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Surface(shape = RoundedCornerShape(10.dp), color = estadoBg) {
+                        if (cargando) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.height(16.dp),
+                                color = Color.White,
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Text("Reintentar", color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
+            else -> {
+                val reporte = detalle ?: return@Scaffold
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(paddingValues)
+                        .navigationBarsPadding()
+                        .verticalScroll(rememberScrollState())
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    // 1. TARJETA RESUMEN DEL REPORTE
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = reporte.categoriaDescripcion ?: "Sin categoría",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = PrimaryOrange,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                val (estadoBg, estadoText) = coloresEstadoReporte(estadoActual ?: EstadoReporteMock.PENDIENTE)
+                                Surface(shape = RoundedCornerShape(10.dp), color = estadoBg) {
+                                    Text(
+                                        text = reporte.estadoDescripcion
+                                            ?: (estadoActual ?: EstadoReporteMock.PENDIENTE).etiqueta,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = estadoText,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
                             Text(
-                                text = reporte.estado.codigoBackend,
-                                fontSize = 10.sp,
+                                text = reporte.titulo ?: "Reporte sin título",
+                                fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = estadoText,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "Reportante: ${reporte.reportante} → Reportado: ${reporte.reportado}",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = PrimaryDark,
-                        lineHeight = 17.sp
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Paseo: ${reporte.codigoPaseo} · ${reporte.fotosAdjuntas} fotos adjuntas",
-                        fontSize = 12.sp,
-                        color = Color(0xFF64748B)
-                    )
-                    if (reporte.descripcion.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = reporte.descripcion,
-                            fontSize = 12.sp,
-                            color = Color(0xFF334155),
-                            lineHeight = 17.sp
-                        )
-                    }
-                }
-            }
-
-            // 2. HISTORIAL DE SEGUIMIENTO
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "Historial de Seguimiento",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = PrimaryDark
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    reporte.historial.forEach { seg ->
-                        Text(
-                            text = "• ${seg.fechaHora} — ${seg.detalle}",
-                            fontSize = 12.sp,
-                            color = Color(0xFF475569),
-                            modifier = Modifier.padding(vertical = 2.dp)
-                        )
-                    }
-                }
-            }
-
-            // 3. RESOLVER / ACTUALIZAR ESTADO
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "Resolver / Actualizar Estado",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = PrimaryDark
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Text(
-                        text = "Nuevo estado",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = PrimaryDark
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(1.dp, Color(0xFFCBD5E1), RoundedCornerShape(12.dp))
-                                .clickable { dropdownExpanded = true }
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = nuevoEstado.etiqueta,
-                                fontSize = 13.sp,
                                 color = PrimaryDark,
-                                modifier = Modifier.weight(1f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                lineHeight = 19.sp
                             )
-                            Icon(
-                                imageVector = Icons.Default.ArrowDropDown,
-                                contentDescription = "Desplegar",
-                                tint = Color(0xFF64748B)
-                            )
-                        }
 
-                        DropdownMenu(
-                            expanded = dropdownExpanded,
-                            onDismissRequest = { dropdownExpanded = false }
-                        ) {
-                            listOf(
-                                EstadoReporteMock.EN_REVISION,
-                                EstadoReporteMock.RESUELTO,
-                                EstadoReporteMock.DESESTIMADO
-                            ).forEach { op ->
-                                DropdownMenuItem(
-                                    text = { Text(op.etiqueta, fontSize = 13.sp) },
-                                    onClick = {
-                                        nuevoEstado = op
-                                        dropdownExpanded = false
-                                    }
+                            Spacer(modifier = Modifier.height(6.dp))
+
+                            Text(
+                                text = "Reportante: ${reporte.reportanteNombre ?: "—"} → " +
+                                    "Reportado: ${reporte.reportadoNombre ?: "—"}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = PrimaryDark,
+                                lineHeight = 17.sp
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Paseo: ${reporte.codigoReserva ?: "—"} · " +
+                                    "${reporte.evidencias?.size ?: 0} evidencias · " +
+                                    formatearFechaLima(reporte.creadoEl),
+                                fontSize = 12.sp,
+                                color = Color(0xFF64748B)
+                            )
+                            if (!reporte.descripcion.isNullOrBlank()) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = reporte.descripcion.orEmpty(),
+                                    fontSize = 12.sp,
+                                    color = Color(0xFF334155),
+                                    lineHeight = 17.sp
+                                )
+                            }
+                            if (!reporte.resolucionResumen.isNullOrBlank()) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = "Resolución: ${reporte.resolucionResumen}",
+                                    fontSize = 12.sp,
+                                    color = Color(0xFF15803D),
+                                    lineHeight = 17.sp
                                 )
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Text(
-                        text = "Resumen de resolución (visible al usuario)",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = PrimaryDark
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    OutlinedTextField(
-                        value = resumenResolucion,
-                        onValueChange = { resumenResolucion = it },
+                    // 2. HISTORIAL DE SEGUIMIENTO
+                    Card(
                         modifier = Modifier.fillMaxWidth(),
-                        minLines = 3,
-                        maxLines = 4,
-                        shape = RoundedCornerShape(12.dp)
-                    )
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { aplicarPenalidadGrave = !aplicarPenalidadGrave },
-                        shape = RoundedCornerShape(12.dp),
-                        color = Color(0xFFFFF7ED)
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Checkbox(
-                                checked = aplicarPenalidadGrave,
-                                onCheckedChange = { aplicarPenalidadGrave = it },
-                                colors = CheckboxDefaults.colors(checkedColor = PrimaryOrange)
-                            )
+                        Column(modifier = Modifier.padding(16.dp)) {
                             Text(
-                                text = "Aplicar penalidad grave (5 pts / suspensión 30 días)",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color(0xFFC2410C)
+                                text = "Historial de Seguimiento",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = PrimaryDark
                             )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            val seguimientos = reporte.seguimientos.orEmpty()
+                            if (seguimientos.isEmpty()) {
+                                Text(
+                                    text = "Sin seguimientos registrados aún.",
+                                    fontSize = 12.sp,
+                                    color = Color(0xFF64748B)
+                                )
+                            } else {
+                                seguimientos.forEach { seg ->
+                                    val detalleSeg = seg.comentarioInterno?.takeIf { it.isNotBlank() }
+                                        ?: listOfNotNull(seg.estadoAnterior, seg.estadoNuevo)
+                                            .filterNot { it.isNullOrBlank() }
+                                            .joinToString(" → ")
+                                    Text(
+                                        text = "• ${formatearFechaLima(seg.creadoEl)} — " +
+                                            "${seg.administradorNombre ?: "Administrador"}: $detalleSeg",
+                                        fontSize = 12.sp,
+                                        color = Color(0xFF475569),
+                                        modifier = Modifier.padding(vertical = 2.dp)
+                                    )
+                                }
+                            }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    Button(
-                        onClick = {
-                            onGuardarGestion(nuevoEstado, resumenResolucion.trim(), aplicarPenalidadGrave)
-                            Toast.makeText(
-                                context,
-                                "Gestión guardada (simulación mock).",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryOrange)
+                    // 3. RESOLVER / ACTUALIZAR ESTADO
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                     ) {
-                        Text(
-                            text = "Guardar Gestión y Notificar",
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp
-                        )
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Text(
+                                text = "Resolver / Actualizar Estado",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = PrimaryDark
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            Text(
+                                text = "Nuevo estado",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = PrimaryDark
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .border(1.dp, Color(0xFFCBD5E1), RoundedCornerShape(12.dp))
+                                        .clickable { dropdownExpanded = true }
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = nuevoEstado.etiqueta,
+                                        fontSize = 13.sp,
+                                        color = PrimaryDark,
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Default.ArrowDropDown,
+                                        contentDescription = "Desplegar",
+                                        tint = Color(0xFF64748B)
+                                    )
+                                }
+
+                                DropdownMenu(
+                                    expanded = dropdownExpanded,
+                                    onDismissRequest = { dropdownExpanded = false }
+                                ) {
+                                    listOf(
+                                        EstadoReporteMock.EN_REVISION,
+                                        EstadoReporteMock.RESUELTO,
+                                        EstadoReporteMock.DESESTIMADO
+                                    ).forEach { op ->
+                                        DropdownMenuItem(
+                                            text = { Text(op.etiqueta, fontSize = 13.sp) },
+                                            onClick = {
+                                                nuevoEstado = op
+                                                dropdownExpanded = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            Text(
+                                text = "Resumen de resolución (visible al usuario)",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = PrimaryDark
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            OutlinedTextField(
+                                value = resumenResolucion,
+                                onValueChange = { resumenResolucion = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                minLines = 3,
+                                maxLines = 4,
+                                shape = RoundedCornerShape(12.dp)
+                            )
+
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { aplicarPenalidadGrave = !aplicarPenalidadGrave },
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color(0xFFFFF7ED)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Checkbox(
+                                        checked = aplicarPenalidadGrave,
+                                        onCheckedChange = { aplicarPenalidadGrave = it },
+                                        colors = CheckboxDefaults.colors(checkedColor = PrimaryOrange)
+                                    )
+                                    Text(
+                                        text = "Aplicar penalidad grave (5 pts / suspensión 30 días)",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFFC2410C)
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            Button(
+                                onClick = {
+                                    onGuardarGestion(
+                                        nuevoEstado.idBackend,
+                                        resumenResolucion.trim(),
+                                        aplicarPenalidadGrave
+                                    )
+                                },
+                                enabled = resumenValido && !guardando,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = PrimaryOrange)
+                            ) {
+                                if (guardando) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.height(18.dp),
+                                        color = Color.White,
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    Text(
+                                        text = "Guardar Gestión y Notificar",
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp
+                                    )
+                                }
+                            }
+
+                            if (!resumenValido) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "Escribe un resumen de al menos 5 caracteres.",
+                                    fontSize = 11.sp,
+                                    color = Color(0xFF64748B)
+                                )
+                            }
+                        }
                     }
                 }
             }

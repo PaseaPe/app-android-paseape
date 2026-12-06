@@ -10,6 +10,15 @@ data class RegistrarReporteReqDto(
     @SerializedName("descripcion") val descripcion: String
 )
 
+/** Body de `PATCH admin/reportes/{uuid}/gestionar` (HU37). */
+data class GestionarReporteReqDto(
+    @SerializedName("estado_nuevo_id") val estadoNuevoId: Int,
+    @SerializedName("comentario_interno") val comentarioInterno: String,
+    @SerializedName("resolucion_resumen") val resolucionResumen: String? = null,
+    @SerializedName("visible_usuario") val visibleUsuario: Boolean? = true,
+    @SerializedName("aplicar_penalidad_grave") val aplicarPenalidadGrave: Boolean? = false
+)
+
 data class SolicitudReportableResDto(
     @SerializedName("uuid") val uuid: String,
     @SerializedName("codigo_reserva") val codigoReserva: String? = null,

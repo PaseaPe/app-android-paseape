@@ -16,11 +16,14 @@ import com.example.paseape.data.model.LevantarSancionReqDto
 import com.example.paseape.data.model.CatalogoItemDto
 import com.example.paseape.data.model.CatalogoReqDto
 import com.example.paseape.data.model.CatalogoTipo
+import com.example.paseape.data.model.GestionarReporteReqDto
+import com.example.paseape.data.model.ReporteResumenResDto
 import com.example.paseape.data.model.soloDocumentosAdjuntos
 import com.example.paseape.data.network.ApiErrorContext
 import com.example.paseape.data.network.ApiErrorMapper
 import com.example.paseape.data.network.RetrofitClient
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -58,6 +61,14 @@ data class AdminUiState(
     val sancionesError: String? = null,
     val aplicandoSancion: Boolean = false,
     val levantandoSancion: Boolean = false,
+
+    // --- Reportes de incidencias admin (HU37) ---
+    val reportesCargando: Boolean = false,
+    val reportes: List<ReporteResumenResDto> = emptyList(),
+    val reportesError: String? = null,
+    /** Conteo real de reportes PENDIENTE para la insignia del drawer. */
+    val reportesPendientesCount: Int = 0,
+    val gestionandoReporte: Boolean = false,
 
     // --- Catálogos maestros (HU41–HU44) ---
     val catalogoTipo: CatalogoTipo = CatalogoTipo.DISTRITOS,
@@ -536,6 +547,120 @@ class AdminViewModel : ViewModel() {
                 _snackbarEvent.emit(ApiErrorMapper.fromThrowable(e, ApiErrorContext.ADMIN))
             } finally {
                 _uiState.update { it.copy(levantandoSancion = false) }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Reportes de incidencias admin (HU37)
+    // ---------------------------------------------------------------------
+
+    /**
+     * `GET /admin/reportes`. Carga la bandeja (null = todos) y en paralelo el
+     * conteo de PENDIENTE (page size 1 → totalElements) para la insignia del
+     * drawer. No se guarda el filtro en el estado: lo decide la pantalla.
+     */
+    fun cargarReportes(token: String, estadoId: Int? = null) {
+        val bearerToken = if (token.startsWith("Bearer ")) token else "Bearer $token"
+
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(reportesCargando = true, reportesError = null) }
+            try {
+                val (listaRes, pendientesRes) = coroutineScope {
+                    val lista = async {
+                        RetrofitClient.apiService.listarReportesAdmin(
+                            token = bearerToken,
+                            estadoId = estadoId,
+                            page = 0,
+                            size = 50
+                        )
+                    }
+                    val pendientes = async {
+                        RetrofitClient.apiService.listarReportesAdmin(
+                            token = bearerToken,
+                            estadoId = 1,
+                            page = 0,
+                            size = 1
+                        )
+                    }
+                    lista.await() to pendientes.await()
+                }
+
+                if (listaRes.isSuccessful) {
+                    val items = listaRes.body()?.response?.items.orEmpty()
+                    val pendientes = pendientesRes.body()?.response?.totalElements ?: 0L
+                    _uiState.update {
+                        it.copy(
+                            reportesCargando = false,
+                            reportes = items,
+                            reportesPendientesCount = pendientes.toInt()
+                        )
+                    }
+                } else {
+                    val errorMsg = ApiErrorMapper.fromResponse(listaRes, ApiErrorContext.ADMIN)
+                    _uiState.update {
+                        it.copy(reportesCargando = false, reportesError = errorMsg)
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e("ADMIN_VM", "Error al cargar bandeja de reportes", e)
+                val errorMsg = ApiErrorMapper.fromThrowable(e, ApiErrorContext.ADMIN)
+                _uiState.update {
+                    it.copy(reportesCargando = false, reportesError = errorMsg)
+                }
+            }
+        }
+    }
+
+    /**
+     * `PATCH /admin/reportes/{uuid}/gestionar`: cambia estado, registra el
+     * seguimiento y aplica la penalidad grave opcional. Notifica por snackbar
+     * y recarga la bandeja; cierra la pantalla en `onExito`.
+     */
+    fun gestionarReporte(
+        token: String,
+        reporteUuid: String,
+        estadoNuevoId: Int,
+        comentarioInterno: String,
+        resolucionResumen: String?,
+        aplicarPenalidadGrave: Boolean,
+        onExito: () -> Unit
+    ) {
+        if (reporteUuid.isBlank()) return
+
+        val bearerToken = if (token.startsWith("Bearer ")) token else "Bearer $token"
+
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(gestionandoReporte = true) }
+            try {
+                val request = GestionarReporteReqDto(
+                    estadoNuevoId = estadoNuevoId,
+                    comentarioInterno = comentarioInterno,
+                    resolucionResumen = resolucionResumen,
+                    visibleUsuario = true,
+                    aplicarPenalidadGrave = aplicarPenalidadGrave
+                )
+                val response = RetrofitClient.apiService.gestionarReporteAdmin(
+                    token = bearerToken,
+                    uuid = reporteUuid,
+                    request = request
+                )
+                if (response.isSuccessful) {
+                    _snackbarEvent.emit(
+                        response.body()?.message ?: "Reporte gestionado exitosamente"
+                    )
+                    cargarReportes(bearerToken)
+                    withContext(Dispatchers.Main) { onExito() }
+                } else {
+                    _snackbarEvent.emit(
+                        ApiErrorMapper.fromResponse(response, ApiErrorContext.ADMIN)
+                    )
+                }
+            } catch (e: Exception) {
+                Log.e("ADMIN_VM", "Error al gestionar reporte", e)
+                _snackbarEvent.emit(ApiErrorMapper.fromThrowable(e, ApiErrorContext.ADMIN))
+            } finally {
+                _uiState.update { it.copy(gestionandoReporte = false) }
             }
         }
     }
