@@ -1,5 +1,6 @@
 package com.example.paseape
 
+import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.widget.Toast
@@ -36,6 +37,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -46,9 +48,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,46 +66,107 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.paseape.data.model.CategoriaReporteParamDto
+import com.example.paseape.data.model.RegistrarReporteReqDto
+import com.example.paseape.data.model.SolicitudReportableResDto
+import com.example.paseape.data.network.RetrofitClient
 import com.example.paseape.ui.theme.BackgroundOffWhite
 import com.example.paseape.ui.theme.PrimaryDark
 import com.example.paseape.ui.theme.PrimaryOrange
+import com.google.gson.Gson
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
 
-data class CategoriaReporteMock(
-    val id: Int,
-    val descripcion: String
+private val CATEGORIAS_REPORTE_FALLBACK = listOf(
+    CategoriaReporteParamDto(id = 1, descripcion = "Maltrato o riesgo de mascota", requierePaseo = true),
+    CategoriaReporteParamDto(id = 2, descripcion = "Incumplimiento horario", requierePaseo = true),
+    CategoriaReporteParamDto(id = 3, descripcion = "Paseo incompleto", requierePaseo = true),
+    CategoriaReporteParamDto(id = 4, descripcion = "Comportamiento inapropiado", requierePaseo = false),
+    CategoriaReporteParamDto(id = 5, descripcion = "Problema de pago", requierePaseo = false),
+    CategoriaReporteParamDto(id = 6, descripcion = "Otro", requierePaseo = false)
 )
 
-private val CATEGORIAS_REPORTE_MOCK = listOf(
-    CategoriaReporteMock(1, "Maltrato o riesgo de mascota"),
-    CategoriaReporteMock(2, "Incumplimiento horario"),
-    CategoriaReporteMock(3, "Paseo incompleto"),
-    CategoriaReporteMock(4, "Comportamiento inapropiado"),
-    CategoriaReporteMock(5, "Problema de pago"),
-    CategoriaReporteMock(6, "Otro")
-)
-
-private data class EvidenciaSeleccionadaMock(
+private data class EvidenciaSeleccionada(
     val uri: Uri,
     val nombre: String
 )
 
 /**
- * Pantalla SCR_S4_03_CrearReporte (Mock local):
- * Formulario para reportar incidencias sin paseo relacionado por el momento.
+ * Pantalla SCR_S4_03_CrearReporte:
+ * Formulario conectado al backend para registrar incidencias con paseo opcional y evidencias multipart.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ReportarIncidenciaScreen(
+    authHeader: String = "",
+    solicitudInicialUuid: String? = null,
     onBackClick: () -> Unit,
     onReporteEnviado: () -> Unit = onBackClick
 ) {
     val context = LocalContext.current
-    var categoriaSeleccionada by remember { mutableStateOf(CATEGORIAS_REPORTE_MOCK[2]) } // Paseo incompleto por defecto
-    var dropdownExpanded by remember { mutableStateOf(false) }
+    val coroutineScope = rememberCoroutineScope()
+
+    var categorias by remember { mutableStateOf<List<CategoriaReporteParamDto>>(emptyList()) }
+    var categoriaSeleccionada by remember {
+        mutableStateOf<CategoriaReporteParamDto?>(null)
+    }
+    var dropdownCategoriaExpanded by remember { mutableStateOf(false) }
+
+    var solicitudesDisponibles by remember { mutableStateOf<List<SolicitudReportableResDto>>(emptyList()) }
+    var solicitudSeleccionada by remember { mutableStateOf<SolicitudReportableResDto?>(null) }
+    var dropdownSolicitudExpanded by remember { mutableStateOf(false) }
+
+    var cargandoCatalogos by remember { mutableStateOf(true) }
+    var enviando by remember { mutableStateOf(false) }
+
     var titulo by remember { mutableStateOf("") }
     var descripcion by remember { mutableStateOf("") }
-    var evidencias by remember { mutableStateOf<List<EvidenciaSeleccionadaMock>>(emptyList()) }
+    var evidencias by remember { mutableStateOf<List<EvidenciaSeleccionada>>(emptyList()) }
     var errorValidacion by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(authHeader, solicitudInicialUuid) {
+        cargandoCatalogos = true
+        val cargadoRemoto = runCatching {
+            val paramsResp = RetrofitClient.apiService.getApplicationParameters()
+            if (paramsResp.isSuccessful) {
+                val remoteCats = paramsResp.body()?.response?.categoriasReporte
+                if (!remoteCats.isNullOrEmpty()) {
+                    categorias = remoteCats
+                    categoriaSeleccionada = remoteCats.firstOrNull { it.id == 3 } ?: remoteCats.first()
+                    true
+                } else {
+                    false
+                }
+            } else {
+                false
+            }
+        }.getOrDefault(false)
+
+        if (!cargadoRemoto) {
+            categorias = CATEGORIAS_REPORTE_FALLBACK
+            categoriaSeleccionada = CATEGORIAS_REPORTE_FALLBACK.firstOrNull { it.id == 3 }
+                ?: CATEGORIAS_REPORTE_FALLBACK.first()
+        }
+        if (authHeader.isNotBlank()) {
+            runCatching {
+                val solResp = RetrofitClient.apiService.listarSolicitudesReportables(authHeader)
+                if (solResp.isSuccessful) {
+                    val lista = solResp.body()?.response.orEmpty()
+                    solicitudesDisponibles = lista
+                    if (!solicitudInicialUuid.isNullOrBlank()) {
+                        solicitudSeleccionada = lista.firstOrNull { it.uuid == solicitudInicialUuid }
+                    }
+                }
+            }
+        }
+        cargandoCatalogos = false
+    }
 
     val imagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetMultipleContents()
@@ -109,7 +174,7 @@ fun ReportarIncidenciaScreen(
         if (uris.isNotEmpty()) {
             val nuevos = uris.map { uri ->
                 val nombre = obtenerNombreArchivoUri(context, uri)
-                EvidenciaSeleccionadaMock(uri = uri, nombre = nombre)
+                EvidenciaSeleccionada(uri = uri, nombre = nombre)
             }
             val combinados = (evidencias + nuevos)
                 .distinctBy { it.uri }
@@ -131,7 +196,7 @@ fun ReportarIncidenciaScreen(
                         .padding(horizontal = 8.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = onBackClick) {
+                    IconButton(onClick = onBackClick, enabled = !enviando) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Volver",
@@ -180,15 +245,19 @@ fun ReportarIncidenciaScreen(
                             .fillMaxWidth()
                             .background(Color.White, RoundedCornerShape(12.dp))
                             .border(1.dp, Color(0xFFCBD5E1), RoundedCornerShape(12.dp))
-                            .clickable { dropdownExpanded = true }
+                            .clickable(enabled = !enviando) { dropdownCategoriaExpanded = true }
                             .padding(horizontal = 14.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = categoriaSeleccionada.descripcion,
+                            text = if (cargandoCatalogos && categoriaSeleccionada == null) {
+                                "Cargando categorías..."
+                            } else {
+                                categoriaSeleccionada?.descripcion ?: "Seleccionar categoría"
+                            },
                             fontSize = 14.sp,
-                            color = PrimaryDark,
+                            color = if (categoriaSeleccionada == null) Color(0xFF64748B) else PrimaryDark,
                             modifier = Modifier.weight(1f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -201,10 +270,10 @@ fun ReportarIncidenciaScreen(
                     }
 
                     DropdownMenu(
-                        expanded = dropdownExpanded,
-                        onDismissRequest = { dropdownExpanded = false }
+                        expanded = dropdownCategoriaExpanded,
+                        onDismissRequest = { dropdownCategoriaExpanded = false }
                     ) {
-                        CATEGORIAS_REPORTE_MOCK.forEach { cat ->
+                        categorias.forEach { cat ->
                             DropdownMenuItem(
                                 text = {
                                     Text(
@@ -215,7 +284,110 @@ fun ReportarIncidenciaScreen(
                                 },
                                 onClick = {
                                     categoriaSeleccionada = cat
-                                    dropdownExpanded = false
+                                    dropdownCategoriaExpanded = false
+                                    errorValidacion = null
+                                }
+                            )
+                        }
+                    }
+                }
+                val detalleCat = categoriaSeleccionada?.detalle
+                if (!detalleCat.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = detalleCat,
+                        fontSize = 11.sp,
+                        color = Color(0xFF64748B)
+                    )
+                }
+            }
+
+            // 2. PASEO RELACIONADO
+            Column {
+                val esObligatorio = categoriaSeleccionada?.requierePaseo == true
+                Text(
+                    text = if (esObligatorio) {
+                        "Paseo relacionado *"
+                    } else {
+                        "Paseo relacionado (opcional)"
+                    },
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = PrimaryDark
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    val etiquetaActual = solicitudSeleccionada?.let { sol ->
+                        sol.etiquetaCombo ?: listOfNotNull(
+                            sol.codigoReserva,
+                            sol.contraparteNombre,
+                            sol.fecha
+                        ).joinToString(" • ")
+                    } ?: "Ninguno / No aplica a un paseo"
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color.White, RoundedCornerShape(12.dp))
+                            .border(1.dp, Color(0xFFCBD5E1), RoundedCornerShape(12.dp))
+                            .clickable(enabled = !enviando && !cargandoCatalogos) {
+                                dropdownSolicitudExpanded = true
+                            }
+                            .padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = if (cargandoCatalogos) "Cargando paseos..." else etiquetaActual,
+                            fontSize = 14.sp,
+                            color = if (solicitudSeleccionada == null) Color(0xFF64748B) else PrimaryDark,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Icon(
+                            imageVector = Icons.Default.ArrowDropDown,
+                            contentDescription = "Desplegar paseos",
+                            tint = Color(0xFF64748B)
+                        )
+                    }
+
+                    DropdownMenu(
+                        expanded = dropdownSolicitudExpanded,
+                        onDismissRequest = { dropdownSolicitudExpanded = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = "Ninguno / No aplica a un paseo",
+                                    fontSize = 14.sp,
+                                    color = Color(0xFF64748B)
+                                )
+                            },
+                            onClick = {
+                                solicitudSeleccionada = null
+                                dropdownSolicitudExpanded = false
+                                errorValidacion = null
+                            }
+                        )
+                        solicitudesDisponibles.forEach { sol ->
+                            val label = sol.etiquetaCombo ?: listOfNotNull(
+                                sol.codigoReserva,
+                                sol.contraparteNombre,
+                                sol.fecha
+                            ).joinToString(" • ")
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = label,
+                                        fontSize = 14.sp,
+                                        color = PrimaryDark
+                                    )
+                                },
+                                onClick = {
+                                    solicitudSeleccionada = sol
+                                    dropdownSolicitudExpanded = false
+                                    errorValidacion = null
                                 }
                             )
                         }
@@ -223,7 +395,7 @@ fun ReportarIncidenciaScreen(
                 }
             }
 
-            // 2. TÍTULO DEL REPORTE *
+            // 3. TÍTULO DEL REPORTE *
             Column {
                 Text(
                     text = "Título del reporte *",
@@ -240,6 +412,7 @@ fun ReportarIncidenciaScreen(
                             errorValidacion = null
                         }
                     },
+                    enabled = !enviando,
                     placeholder = {
                         Text(
                             text = "Ej. El paseador finalizó 25 minutos antes de tiempo",
@@ -259,7 +432,7 @@ fun ReportarIncidenciaScreen(
                 )
             }
 
-            // 3. DESCRIPCIÓN DETALLADA *
+            // 4. DESCRIPCIÓN DETALLADA *
             Column {
                 Text(
                     text = "Descripción detallada *",
@@ -276,6 +449,7 @@ fun ReportarIncidenciaScreen(
                             errorValidacion = null
                         }
                     },
+                    enabled = !enviando,
                     placeholder = {
                         Text(
                             text = "Cuéntanos con detalle qué ocurrió...",
@@ -296,7 +470,7 @@ fun ReportarIncidenciaScreen(
                 )
             }
 
-            // 4. ADJUNTAR FOTOS O CAPTURAS (OPCIONAL)
+            // 5. ADJUNTAR FOTOS O CAPTURAS (OPCIONAL)
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
@@ -332,7 +506,7 @@ fun ReportarIncidenciaScreen(
                                 )
                             }
                             .background(Color(0xFFFFFBF7), RoundedCornerShape(12.dp))
-                            .clickable(enabled = evidencias.size < 5) {
+                            .clickable(enabled = !enviando && evidencias.size < 5) {
                                 imagePickerLauncher.launch("image/*")
                             }
                             .padding(vertical = 16.dp, horizontal = 12.dp),
@@ -391,7 +565,7 @@ fun ReportarIncidenciaScreen(
                                             tint = Color(0xFF64748B),
                                             modifier = Modifier
                                                 .size(14.dp)
-                                                .clickable {
+                                                .clickable(enabled = !enviando) {
                                                     evidencias = evidencias.filterNot { it.uri == ev.uri }
                                                 }
                                         )
@@ -403,7 +577,7 @@ fun ReportarIncidenciaScreen(
                 }
             }
 
-            // 5. MENSAJE DE CONFIRMACIÓN VERDE
+            // 6. MENSAJE DE CONFIRMACIÓN VERDE
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
@@ -428,44 +602,124 @@ fun ReportarIncidenciaScreen(
                 )
             }
 
-            // 6. BOTÓN ENVIAR REPORTE
+            // 7. BOTÓN ENVIAR REPORTE
             Button(
                 onClick = {
+                    val cat = categoriaSeleccionada
                     when {
+                        cat == null -> {
+                            errorValidacion = "Selecciona una categoría para tu reporte."
+                        }
+                        cat.requierePaseo == true && solicitudSeleccionada == null -> {
+                            errorValidacion = "Esta categoría requiere seleccionar el paseo relacionado."
+                        }
                         titulo.trim().length < 5 -> {
                             errorValidacion = "Ingresa un título breve (mínimo 5 caracteres)."
                         }
                         descripcion.trim().length < 10 -> {
                             errorValidacion = "Describe lo ocurrido con al menos 10 caracteres."
                         }
+                        authHeader.isBlank() -> {
+                            errorValidacion = "Sesión no válida. Inicia sesión nuevamente."
+                        }
                         else -> {
-                            Toast.makeText(
-                                context,
-                                "Reporte registrado (vista mock). Nuestro equipo revisará tu caso.",
-                                Toast.LENGTH_LONG
-                            ).show()
-                            onReporteEnviado()
+                            enviando = true
+                            errorValidacion = null
+                            coroutineScope.launch {
+                                try {
+                                    val reqDto = RegistrarReporteReqDto(
+                                        solicitudPaseoUuid = solicitudSeleccionada?.uuid,
+                                        usuarioReportadoUuid = solicitudSeleccionada?.contraparteUuid,
+                                        categoriaReporteId = cat.id,
+                                        titulo = titulo.trim(),
+                                        descripcion = descripcion.trim()
+                                    )
+                                    val dataBody = Gson().toJson(reqDto)
+                                        .toRequestBody("application/json; charset=utf-8".toMediaType())
+
+                                    val partesEvidencia = withContext(Dispatchers.IO) {
+                                        construirPartesEvidencia(context, evidencias)
+                                    }
+
+                                    val resp = RetrofitClient.apiService.crearReporte(
+                                        token = authHeader,
+                                        data = dataBody,
+                                        evidencias = partesEvidencia
+                                    )
+                                    if (resp.isSuccessful) {
+                                        val codigo = resp.body()?.response?.codigoReporte
+                                        val msg = if (!codigo.isNullOrBlank()) {
+                                            "Reporte $codigo registrado. Nuestro equipo revisará tu caso."
+                                        } else {
+                                            "Reporte registrado. Nuestro equipo revisará tu caso."
+                                        }
+                                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                        onReporteEnviado()
+                                    } else {
+                                        val rawErr = resp.errorBody()?.string()
+                                        val msgApi = runCatching {
+                                            rawErr?.let { errJson -> JSONObject(errJson).optString("message") }
+                                        }.getOrNull()?.takeIf { msg -> msg.isNotBlank() }
+                                        errorValidacion = msgApi ?: "No se pudo registrar el reporte (${resp.code()})."
+                                    }
+                                } catch (e: Exception) {
+                                    errorValidacion = "Error de conexión: ${e.localizedMessage ?: "inténtalo nuevamente"}"
+                                } finally {
+                                    enviando = false
+                                }
+                            }
                         }
                     }
                 },
+                enabled = !enviando && !cargandoCatalogos,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp),
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = PrimaryOrange)
             ) {
-                Text(
-                    text = "Enviar Reporte",
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp
-                )
+                if (enviando) {
+                    CircularProgressIndicator(
+                        color = Color.White,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Enviando...",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp
+                    )
+                } else {
+                    Text(
+                        text = "Enviar Reporte",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp
+                    )
+                }
             }
         }
     }
 }
 
-private fun obtenerNombreArchivoUri(context: android.content.Context, uri: Uri): String {
+private fun construirPartesEvidencia(
+    context: Context,
+    evidencias: List<EvidenciaSeleccionada>
+): List<MultipartBody.Part> {
+    val resolver = context.contentResolver
+    return evidencias.mapNotNull { ev ->
+        runCatching {
+            val bytes = resolver.openInputStream(ev.uri)?.use { it.readBytes() } ?: return@mapNotNull null
+            val mime = resolver.getType(ev.uri) ?: "image/jpeg"
+            val reqBody = bytes.toRequestBody(mime.toMediaTypeOrNull())
+            MultipartBody.Part.createFormData("evidencias", ev.nombre, reqBody)
+        }.getOrNull()
+    }
+}
+
+private fun obtenerNombreArchivoUri(context: Context, uri: Uri): String {
     var nombre = "evidencia.jpg"
     context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
         val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)

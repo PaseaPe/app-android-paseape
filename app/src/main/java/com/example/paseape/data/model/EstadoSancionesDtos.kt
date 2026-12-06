@@ -12,6 +12,8 @@ data class EstadoSancionesCuentaResDto(
     @SerializedName("tiene_sancion_activa") val tieneSancionActiva: Boolean? = false,
     @SerializedName("sancion_activa") val sancionActiva: UsuarioSancionResDto? = null,
     @SerializedName("penalidades_vigentes") val penalidadesVigentes: List<UsuarioPenalidadResDto>? = emptyList(),
+    @SerializedName("paseo_en_curso_uuid") val paseoEnCursoUuid: String? = null,
+    @SerializedName("paseos_en_curso_uuids") val paseosEnCursoUuids: List<String>? = emptyList(),
     @SerializedName("mensaje_estado") val mensajeEstado: String? = null
 )
 

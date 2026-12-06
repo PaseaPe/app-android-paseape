@@ -1744,6 +1744,8 @@ fun ResumenPaseoClienteScreen(
 
     if (mostrarReportarIncidencia) {
         ReportarIncidenciaScreen(
+            authHeader = authHeader,
+            solicitudInicialUuid = solicitudActual.uuid,
             onBackClick = { mostrarReportarIncidencia = false },
             onReporteEnviado = { mostrarReportarIncidencia = false }
         )

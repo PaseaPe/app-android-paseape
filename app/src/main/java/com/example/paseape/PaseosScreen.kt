@@ -1547,12 +1547,18 @@ fun DialogoCancelarSolicitudCliente(
                         onClick = onDismiss,
                         enabled = !cancelando,
                         modifier = Modifier
-                            .weight(1f)
-                            .height(46.dp),
+                            .weight(0.9f)
+                            .heightIn(min = 46.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                         shape = RoundedCornerShape(12.dp),
                         border = BorderStroke(1.dp, Color(0xFFCBD5E1))
                     ) {
-                        Text("Volver", color = PrimaryDark, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = "Volver",
+                            color = PrimaryDark,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
                     }
 
                     Button(
@@ -1570,8 +1576,9 @@ fun DialogoCancelarSolicitudCliente(
                         },
                         enabled = !cancelando,
                         modifier = Modifier
-                            .weight(1.35f)
-                            .height(46.dp),
+                            .weight(1.5f)
+                            .heightIn(min = 46.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEA580C))
                     ) {
@@ -1586,7 +1593,10 @@ fun DialogoCancelarSolicitudCliente(
                                 text = "Confirmar Cancelación",
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center
                             )
                         }
                     }

@@ -175,10 +175,6 @@ class AccountActivity : ComponentActivity() {
     }
 
     private fun cargarEstadoSanciones() {
-        /*
-         * TODO: Descomentar cuando se habilite y pruebe GET /mi-cuenta/estado-sanciones en Postman.
-         * Por ahora se usa data mock local para visualizar SCR_S4_08_MiEstadoCuenta_SancionesPuntos.
-         *
         val token = getStoredToken()
         if (token.isNullOrBlank()) {
             estadoSancionesUiState = EstadoSancionesUiState.Error("Tu sesión expiró. Inicia sesión nuevamente.")
@@ -207,27 +203,9 @@ class AccountActivity : ComponentActivity() {
                 }
             }
         }
-        */
-        estadoSancionesUiState = EstadoSancionesUiState.Success(
-            EstadoSancionesCuentaResDto(
-                usuarioUuid = getStoredUuid() ?: "mock-user-uuid",
-                estadoCuenta = "ACTIVO",
-                puntosVigentes = 0,
-                umbralSuspension24h = 4,
-                umbralSuspension7d = 7,
-                umbralSuspension30d = 10,
-                tieneSancionActiva = false,
-                sancionActiva = null,
-                penalidadesVigentes = emptyList(),
-                mensajeEstado = "¡Todo en orden! No tienes puntos de penalidad ni sanciones activas."
-            )
-        )
     }
 
     private suspend fun verificarYSuspenderSiAplica(authHeader: String, fallbackError: String) {
-        /*
-         * TODO: Descomentar junto con cargarEstadoSanciones() cuando se conecte el backend.
-         *
         val sancionesRes = withContext(Dispatchers.IO) {
             runCatching { RetrofitClient.apiService.obtenerMiEstadoSanciones(authHeader) }.getOrNull()
         }
@@ -239,10 +217,9 @@ class AccountActivity : ComponentActivity() {
             vistaSuspendidaData = data
             bloqueoPorError403Mensaje = data.mensajeEstado ?: fallbackError
             mostrarVistaSuspendida = true
-            return
+        } else {
+            uiState = ProfileUiState.Error(fallbackError)
         }
-        */
-        uiState = ProfileUiState.Error(fallbackError)
     }
 
     fun cargarPerfilCliente() {

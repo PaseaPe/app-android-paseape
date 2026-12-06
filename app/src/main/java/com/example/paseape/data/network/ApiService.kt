@@ -58,8 +58,12 @@ import com.example.paseape.data.model.DigitalDocumentDto
 import com.example.paseape.data.model.DocumentUrlDto
 import com.example.paseape.data.model.EstadoSancionesCuentaResDto
 import com.example.paseape.data.model.RegistrarCalificacionReqDto
+import com.example.paseape.data.model.ReporteDetalleResDto
+import com.example.paseape.data.model.ReporteResumenResDto
 import com.example.paseape.data.model.ResumenCalificacionesPaseadorResDto
+import com.example.paseape.data.model.SolicitudReportableResDto
 import okhttp3.MultipartBody
+import okhttp3.RequestBody
 import retrofit2.Response
 import retrofit2.http.DELETE
 import retrofit2.http.Headers
@@ -492,5 +496,34 @@ interface ApiService {
     suspend fun obtenerMiEstadoSanciones(
         @Header("Authorization") token: String
     ): Response<ResponseDto<EstadoSancionesCuentaResDto>>
+
+    // --- SPRINT 4: REPORTES DE INCIDENCIAS ---
+
+    @GET("reportes")
+    suspend fun listarMisReportes(
+        @Header("Authorization") token: String,
+        @Query("estado_id") estadoId: Int? = null,
+        @Query("page") page: Int = 0,
+        @Query("size") size: Int = 20
+    ): Response<ResponseDto<PageResponseDto<ReporteResumenResDto>>>
+
+    @GET("reportes/{uuid}")
+    suspend fun obtenerMiDetalleReporte(
+        @Header("Authorization") token: String,
+        @Path("uuid") uuid: String
+    ): Response<ResponseDto<ReporteDetalleResDto>>
+
+    @GET("reportes/solicitudes-disponibles")
+    suspend fun listarSolicitudesReportables(
+        @Header("Authorization") token: String
+    ): Response<ResponseDto<List<SolicitudReportableResDto>>>
+
+    @Multipart
+    @POST("reportes")
+    suspend fun crearReporte(
+        @Header("Authorization") token: String,
+        @Part("data") data: RequestBody,
+        @Part evidencias: List<MultipartBody.Part> = emptyList()
+    ): Response<ResponseDto<ReporteDetalleResDto>>
 
 }

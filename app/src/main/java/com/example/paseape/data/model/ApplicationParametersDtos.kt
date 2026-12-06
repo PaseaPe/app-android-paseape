@@ -19,7 +19,17 @@ data class ApplicationParametersData(
     @SerializedName("niveles_energia") val nivelesEnergia: List<NivelEnergiaParamDto>? = null,
     @SerializedName("dias_semana") val diasSemana: List<DiaSemanaParamDto>? = null,
     @SerializedName("bloques_horario") val bloquesHorario: List<BloqueHorarioParamDto>? = null,
-    @SerializedName("motivos_cancelacion") val motivosCancelacion: List<TipoMotivoCancelacionParamDto>? = null
+    @SerializedName("motivos_cancelacion") val motivosCancelacion: List<TipoMotivoCancelacionParamDto>? = null,
+    @SerializedName("categorias_reporte") val categoriasReporte: List<CategoriaReporteParamDto>? = null
+)
+
+data class CategoriaReporteParamDto(
+    @SerializedName("id") val id: Int,
+    @SerializedName("uuid") val uuid: String? = null,
+    @SerializedName("descripcion") val descripcion: String,
+    @SerializedName("detalle") val detalle: String? = null,
+    @SerializedName("requiere_paseo") val requierePaseo: Boolean? = false,
+    @SerializedName("prioridad_sugerida") val prioridadSugerida: String? = null
 )
 
 data class TipoMotivoCancelacionParamDto(

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -18,8 +19,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
@@ -38,59 +41,147 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
 import com.example.paseape.data.SessionManager
+import com.example.paseape.data.model.EstadoSancionesCuentaResDto
+import com.example.paseape.data.network.RetrofitClient
 import com.example.paseape.ui.theme.BackgroundOffWhite
 import com.example.paseape.ui.theme.PaseaPETheme
 import com.example.paseape.ui.theme.PrimaryDark
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class DashboardActivity : ComponentActivity() {
+
+    private var mostrarEstadoCuenta by mutableStateOf(false)
+    private var estadoSancionesUiState by mutableStateOf<EstadoSancionesUiState>(EstadoSancionesUiState.Loading)
+    private var vistaSuspendidaData by mutableStateOf<EstadoSancionesCuentaResDto?>(null)
+    private var mostrarVistaSuspendida by mutableStateOf(false)
+    private var mostrarMisReportes by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         setContent {
             PaseaPETheme {
-                DashboardMainScreen(
-                    onPaseadoresClick = {
-                        val intent = Intent(this@DashboardActivity, PaseadoresActivity::class.java)
-                        startActivity(intent)
-                    },
-                    onPaseoInmediatoClick = {
-                        val intent = Intent(this@DashboardActivity, PaseosActivity::class.java).apply {
-                            putExtra(PaseosActivity.EXTRA_ABRIR_SOLICITUD_INMEDIATA, true)
-                        }
-                        startActivity(intent)
-                    },
-                    onPaseosClick = {
-                        val intent = Intent(this@DashboardActivity, PaseosActivity::class.java)
-                        startActivity(intent)
-                    },
-                    onNotificacionesClick = {
-                        val intent = Intent(this@DashboardActivity, NotificacionesActivity::class.java)
-                        startActivity(intent)
-                    },
-                    onProfileClick = {
-                        val currentUuid = intent.getStringExtra("EXTRA_USER_UUID")
-                            ?: intent.getStringExtra("user_uuid")
-                            ?: intent.getStringExtra("USER_UUID")
-                            ?: getSharedPreferences("paseape_prefs", Context.MODE_PRIVATE).getString("user_uuid", null)
-                            ?: getSharedPreferences("PaseaPePrefs", Context.MODE_PRIVATE).getString("user_uuid", null)
-
-                        val intent = Intent(
-                            this@DashboardActivity,
-                            AccountActivity::class.java
-                        ).apply {
-                            putExtra("EXTRA_USER_UUID", currentUuid)
-                            putExtra("user_uuid", currentUuid)
-                            putExtra("USER_UUID", currentUuid)
-                        }
-                        startActivity(intent)
-                    },
-                    onLogoutClick = {
-                        cerrarSesion()
+                BackHandler(
+                    enabled = mostrarVistaSuspendida || mostrarEstadoCuenta || mostrarMisReportes
+                ) {
+                    when {
+                        mostrarVistaSuspendida -> mostrarVistaSuspendida = false
+                        mostrarEstadoCuenta -> mostrarEstadoCuenta = false
+                        mostrarMisReportes -> mostrarMisReportes = false
                     }
-                )
+                }
+
+                when {
+                    mostrarVistaSuspendida -> {
+                        CuentaSuspendidaScreen(
+                            data = vistaSuspendidaData,
+                            onCerrarSesionClick = { cerrarSesion() },
+                            onVolverClick = { mostrarVistaSuspendida = false }
+                        )
+                    }
+
+                    mostrarEstadoCuenta -> {
+                        EstadoCuentaSancionesScreen(
+                            uiState = estadoSancionesUiState,
+                            onBackClick = { mostrarEstadoCuenta = false },
+                            onRetry = { cargarEstadoSanciones() },
+                            onVerVistaSuspendida = { data ->
+                                vistaSuspendidaData = data
+                                mostrarVistaSuspendida = true
+                            }
+                        )
+                    }
+
+                    mostrarMisReportes -> {
+                        MisReportesScreen(
+                            authHeader = SessionManager.getAuthHeader(this@DashboardActivity),
+                            onBackClick = { mostrarMisReportes = false }
+                        )
+                    }
+
+                    else -> {
+                        DashboardMainScreen(
+                            onPaseadoresClick = {
+                                val intent = Intent(this@DashboardActivity, PaseadoresActivity::class.java)
+                                startActivity(intent)
+                            },
+                            onPaseoInmediatoClick = {
+                                val intent = Intent(this@DashboardActivity, PaseosActivity::class.java).apply {
+                                    putExtra(PaseosActivity.EXTRA_ABRIR_SOLICITUD_INMEDIATA, true)
+                                }
+                                startActivity(intent)
+                            },
+                            onPaseosClick = {
+                                val intent = Intent(this@DashboardActivity, PaseosActivity::class.java)
+                                startActivity(intent)
+                            },
+                            onNotificacionesClick = {
+                                val intent = Intent(this@DashboardActivity, NotificacionesActivity::class.java)
+                                startActivity(intent)
+                            },
+                            onProfileClick = {
+                                val currentUuid = intent.getStringExtra("EXTRA_USER_UUID")
+                                    ?: intent.getStringExtra("user_uuid")
+                                    ?: intent.getStringExtra("USER_UUID")
+                                    ?: getSharedPreferences("paseape_prefs", Context.MODE_PRIVATE).getString("user_uuid", null)
+                                    ?: getSharedPreferences("PaseaPePrefs", Context.MODE_PRIVATE).getString("user_uuid", null)
+
+                                val intent = Intent(
+                                    this@DashboardActivity,
+                                    AccountActivity::class.java
+                                ).apply {
+                                    putExtra("EXTRA_USER_UUID", currentUuid)
+                                    putExtra("user_uuid", currentUuid)
+                                    putExtra("USER_UUID", currentUuid)
+                                }
+                                startActivity(intent)
+                            },
+                            onEstadoCuentaClick = {
+                                cargarEstadoSanciones()
+                                mostrarEstadoCuenta = true
+                            },
+                            onMisReportesClick = {
+                                mostrarMisReportes = true
+                            },
+                            onLogoutClick = {
+                                cerrarSesion()
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun cargarEstadoSanciones() {
+        val authHeader = SessionManager.getAuthHeader(this)
+        if (authHeader.isBlank()) {
+            estadoSancionesUiState = EstadoSancionesUiState.Error("Tu sesión expiró. Inicia sesión nuevamente.")
+            return
+        }
+        estadoSancionesUiState = EstadoSancionesUiState.Loading
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val res = RetrofitClient.apiService.obtenerMiEstadoSanciones(authHeader)
+                val data = res.body()?.response
+                withContext(Dispatchers.Main) {
+                    if (res.isSuccessful && data != null) {
+                        estadoSancionesUiState = EstadoSancionesUiState.Success(data)
+                    } else {
+                        estadoSancionesUiState = EstadoSancionesUiState.Error(
+                            "No pudimos obtener el estado de tu cuenta (${res.code()})."
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    estadoSancionesUiState = EstadoSancionesUiState.Error(
+                        "Sin conexión al servidor. Inténtalo nuevamente."
+                    )
+                }
             }
         }
     }
@@ -126,6 +217,8 @@ fun DashboardMainScreen(
     onPaseosClick: () -> Unit,
     onNotificacionesClick: () -> Unit,
     onProfileClick: () -> Unit,
+    onEstadoCuentaClick: () -> Unit = {},
+    onMisReportesClick: () -> Unit = {},
     onLogoutClick: () -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -164,6 +257,8 @@ fun DashboardMainScreen(
                     onPaseoInmediatoClick = onPaseoInmediatoClick,
                     onNotificacionesClick = onNotificacionesClick,
                     onProfileClick = onProfileClick,
+                    onEstadoCuentaClick = onEstadoCuentaClick,
+                    onMisReportesClick = onMisReportesClick,
                     onLogoutClick = onLogoutClick
                 )
                 else -> DashboardHomeContent(
@@ -172,6 +267,8 @@ fun DashboardMainScreen(
                     onPaseoInmediatoClick = onPaseoInmediatoClick,
                     onNotificacionesClick = onNotificacionesClick,
                     onProfileClick = onProfileClick,
+                    onEstadoCuentaClick = onEstadoCuentaClick,
+                    onMisReportesClick = onMisReportesClick,
                     onLogoutClick = onLogoutClick
                 )
             }
@@ -203,6 +300,8 @@ fun DashboardHomeContent(
     onPaseoInmediatoClick: () -> Unit = {},
     onNotificacionesClick: () -> Unit = {},
     onProfileClick: () -> Unit = {},
+    onEstadoCuentaClick: () -> Unit = {},
+    onMisReportesClick: () -> Unit = {},
     onLogoutClick: () -> Unit = {}
 ) {
     var showMenu by remember { mutableStateOf(false) }
@@ -244,6 +343,26 @@ fun DashboardHomeContent(
                         },
                         leadingIcon = {
                             Icon(Icons.Default.Person, contentDescription = null, tint = PrimaryDark)
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Estado de mi cuenta") },
+                        onClick = {
+                            showMenu = false
+                            onEstadoCuentaClick()
+                        },
+                        leadingIcon = {
+                            Icon(Icons.Default.Info, contentDescription = null, tint = PrimaryDark)
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Mis Reportes") },
+                        onClick = {
+                            showMenu = false
+                            onMisReportesClick()
+                        },
+                        leadingIcon = {
+                            Icon(Icons.Default.Flag, contentDescription = null, tint = PrimaryDark)
                         }
                     )
                     DropdownMenuItem(

@@ -24,5 +24,8 @@ data class AuthResData(
     @SerializedName("pictureUrl") val pictureUrl: String?,
     @SerializedName("role") val role: String?,
     @SerializedName("userTypeId") val userTypeId: Int? = null,
-    @SerializedName("token") val token: String? // ¡El token real vive aquí!
+    @SerializedName("token") val token: String?, // ¡El token real vive aquí!
+    @SerializedName("suspendido") val suspendido: Boolean? = false,
+    @SerializedName("motivoSuspension") val motivoSuspension: String? = null,
+    @SerializedName("fechaFinSuspension") val fechaFinSuspension: String? = null
 )
