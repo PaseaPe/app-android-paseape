@@ -55,6 +55,11 @@ import com.example.paseape.data.model.SolicitudPaseoRecorridoResDto
 import com.example.paseape.data.model.SolicitudPaseoResDto
 import com.example.paseape.data.model.UbicacionEnVivoResDto
 import com.example.paseape.data.model.CalificacionResDto
+import com.example.paseape.data.model.UsuarioSancionDto
+import com.example.paseape.data.model.RegistrarSancionReqDto
+import com.example.paseape.data.model.LevantarSancionReqDto
+import com.example.paseape.data.model.CatalogoItemDto
+import com.example.paseape.data.model.CatalogoReqDto
 import com.example.paseape.data.model.DigitalDocumentDto
 import com.example.paseape.data.model.DocumentUrlDto
 import com.example.paseape.data.model.EstadoSancionesCuentaResDto
@@ -250,6 +255,73 @@ interface ApiService {
         @Path("paseador_uuid") paseadorUuid: String,
         @Body request: ActualizarVerificacionPaseadorRequest
     ): Response<GenericApiResponse>
+
+    // --- Sanciones de usuarios (HU40) ---
+
+    /** Historial paginado de sanciones de un usuario. */
+    @GET("admin/usuarios/{usuario_uuid}/sanciones")
+    suspend fun listarSancionesUsuario(
+        @Header("Authorization") token: String,
+        @Path("usuario_uuid") usuarioUuid: String,
+        @Query("page") page: Int = 0,
+        @Query("size") size: Int = 50
+    ): Response<ResponseDto<PageResponseDto<UsuarioSancionDto>>>
+
+    /** Aplica una sanción manual (TEMPORAL o PERMANENTE). */
+    @POST("admin/usuarios/{usuario_uuid}/sanciones")
+    suspend fun aplicarSancionUsuario(
+        @Header("Authorization") token: String,
+        @Path("usuario_uuid") usuarioUuid: String,
+        @Body request: RegistrarSancionReqDto
+    ): Response<ResponseDto<UsuarioSancionDto>>
+
+    /** Levanta (revisa) la sanción activa de un usuario. */
+    @PATCH("admin/sanciones/{sancion_uuid}/levantar")
+    suspend fun levantarSancionUsuario(
+        @Header("Authorization") token: String,
+        @Path("sancion_uuid") sancionUuid: String,
+        @Body request: LevantarSancionReqDto
+    ): Response<ResponseDto<UsuarioSancionDto>>
+
+    // --- Catálogos maestros (HU41–HU44) ---
+
+    /** Lista un catálogo (`distritos`, `tipos-mascota`, `razas`, ...). */
+    @GET("catalogos/{recurso}")
+    suspend fun listarCatalogo(
+        @Header("Authorization") token: String,
+        @Path("recurso") recurso: String,
+        @Query("estado") estado: Int? = null
+    ): Response<ResponseDto<List<CatalogoItemDto>>>
+
+    @POST("catalogos/{recurso}")
+    suspend fun crearCatalogo(
+        @Header("Authorization") token: String,
+        @Path("recurso") recurso: String,
+        @Body request: CatalogoReqDto
+    ): Response<ResponseDto<CatalogoItemDto>>
+
+    @PUT("catalogos/{recurso}/{uuid}")
+    suspend fun actualizarCatalogo(
+        @Header("Authorization") token: String,
+        @Path("recurso") recurso: String,
+        @Path("uuid") uuid: String,
+        @Body request: CatalogoReqDto
+    ): Response<ResponseDto<CatalogoItemDto>>
+
+    /** Borrado lógico (estado = 0). El backend lo usa como "Desactivar". */
+    @DELETE("catalogos/{recurso}/{uuid}")
+    suspend fun eliminarCatalogo(
+        @Header("Authorization") token: String,
+        @Path("recurso") recurso: String,
+        @Path("uuid") uuid: String
+    ): Response<ResponseDto<CatalogoItemDto>>
+
+    @PATCH("catalogos/{recurso}/{uuid}/activar")
+    suspend fun activarCatalogo(
+        @Header("Authorization") token: String,
+        @Path("recurso") recurso: String,
+        @Path("uuid") uuid: String
+    ): Response<ResponseDto<CatalogoItemDto>>
 
     // Solicitud inmediata (HU15 - Modalidad Tipo Taxi / InDrive)
     @POST("cliente/solicitudes/inmediata")

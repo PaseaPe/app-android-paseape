@@ -3,7 +3,9 @@ package com.example.paseape
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -20,11 +23,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -32,12 +40,10 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -48,7 +54,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -60,6 +68,7 @@ import com.example.paseape.ui.components.descargarDocumento
 import com.example.paseape.ui.theme.BackgroundOffWhite
 import com.example.paseape.ui.theme.PaseaPETheme
 import com.example.paseape.ui.theme.PrimaryDark
+import com.example.paseape.ui.theme.PrimaryOrange
 
 class AdminActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -67,7 +76,6 @@ class AdminActivity : ComponentActivity() {
         setContent {
             PaseaPETheme {
                 AdminScreen(
-                    onBack = { finish() },
                     onLogout = {
                         // Limpia ambos archivos de preferencias (paseape_prefs y PaseaPePrefs)
                         SessionManager.clear(this)
@@ -88,19 +96,41 @@ class AdminActivity : ComponentActivity() {
 @Composable
 fun AdminScreen(
     viewModel: AdminViewModel = remember { AdminViewModel() },
-    onBack: () -> Unit,
     onLogout: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val authToken = remember(context) { SessionManager.getAuthHeader(context) }
-    var menuExpanded by remember { mutableStateOf(false) }
 
-    val tabs = listOf("Paseadores", "Clientes")
+    var drawerAbierto by remember { mutableStateOf(false) }
+    var seccionActual by remember { mutableStateOf(AdminSeccionNav.PASEADORES) }
+    var reportesMock by remember { mutableStateOf(crearReportesMockIniciales()) }
+    var reporteSeleccionado by remember { mutableStateOf<ReporteAdminMock?>(null) }
+    var usuarioSancionesTarget by remember { mutableStateOf<AdminSancionesTarget?>(null) }
+
+    val pendientesCount = remember(reportesMock) {
+        reportesMock.count { it.estado == EstadoReporteMock.PENDIENTE }
+    }
+
+    /** Navegación a una sección principal desde el menú o la barra inferior. */
+    val navASeccion: (AdminSeccionNav) -> Unit = { nueva ->
+        reporteSeleccionado = null
+        usuarioSancionesTarget = null
+        seccionActual = nueva
+        if (nueva == AdminSeccionNav.PASEADORES) viewModel.selectTab(0)
+        if (nueva == AdminSeccionNav.CLIENTES) viewModel.selectTab(1)
+        if (nueva == AdminSeccionNav.CATALOGOS) viewModel.cargarCatalogo(authToken)
+    }
 
     LaunchedEffect(authToken) {
         viewModel.cargarDatos(authToken)
+    }
+
+    // Historial de sanciones del usuario seleccionado (HU40).
+    val sancionesUuid = usuarioSancionesTarget?.usuarioUuid
+    LaunchedEffect(sancionesUuid) {
+        sancionesUuid?.let { uuid -> viewModel.cargarSanciones(authToken, uuid) }
     }
 
     LaunchedEffect(Unit) {
@@ -109,152 +139,333 @@ fun AdminScreen(
         }
     }
 
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = BackgroundOffWhite
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-        ) {
-            // ENCABEZADO CON MENÚ DESPLEGABLE DE CERRAR SESIÓN
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Regresar",
-                            tint = PrimaryDark
+    BackHandler(
+        enabled = drawerAbierto ||
+            usuarioSancionesTarget != null ||
+            reporteSeleccionado != null ||
+            seccionActual != AdminSeccionNav.PASEADORES && seccionActual != AdminSeccionNav.CLIENTES
+    ) {
+        when {
+            drawerAbierto -> drawerAbierto = false
+            usuarioSancionesTarget != null -> usuarioSancionesTarget = null
+            reporteSeleccionado != null -> reporteSeleccionado = null
+            else -> seccionActual = if (uiState.selectedTab == 0) AdminSeccionNav.PASEADORES else AdminSeccionNav.CLIENTES
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        when {
+            usuarioSancionesTarget != null -> {
+                val target = usuarioSancionesTarget!!
+                AdminUsuarioSancionesScreen(
+                    nombreUsuario = target.nombre,
+                    rolUsuario = target.rol,
+                    uiState = uiState,
+                    onBackClick = { usuarioSancionesTarget = null },
+                    onReintentarCargarSanciones = {
+                        viewModel.cargarSanciones(authToken, target.usuarioUuid)
+                    },
+                    onAplicarSancion = { tipo, horas, motivo, onExito ->
+                        viewModel.aplicarSancion(
+                            token = authToken,
+                            usuarioUuid = target.usuarioUuid,
+                            tipoSancion = tipo,
+                            duracionHoras = horas,
+                            motivo = motivo,
+                            onExito = onExito
+                        )
+                    },
+                    onLevantarSancion = { sancionUuid, motivo, onExito ->
+                        viewModel.levantarSancion(
+                            token = authToken,
+                            usuarioUuid = target.usuarioUuid,
+                            sancionUuid = sancionUuid,
+                            motivo = motivo,
+                            onExito = onExito
                         )
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column {
+                )
+            }
+
+            reporteSeleccionado != null -> {
+                AdminDetalleReporteScreen(
+                    reporte = reporteSeleccionado!!,
+                    onBackClick = { reporteSeleccionado = null },
+                    onGuardarGestion = { nuevoEstado, resumen, aplicarPenalidad ->
+                        val actual = reporteSeleccionado!!
+                        val notaPenalidad = if (aplicarPenalidad) " (+5 pts penalidad grave)" else ""
+                        val nuevoHito = SeguimientoReporteMock(
+                            fechaHora = "Ahora",
+                            detalle = "Actualizado a ${nuevoEstado.etiqueta}$notaPenalidad"
+                        )
+                        val actualizado = actual.copy(
+                            estado = nuevoEstado,
+                            resolucionResumen = resumen,
+                            historial = actual.historial + nuevoHito
+                        )
+                        reportesMock = reportesMock.map {
+                            if (it.codigo == actual.codigo) actualizado else it
+                        }
+                        reporteSeleccionado = null
+                    }
+                )
+            }
+
+            seccionActual == AdminSeccionNav.REPORTES -> {
+                AdminBandejaReportesScreen(
+                    reportes = reportesMock,
+                    onBackClick = {
+                        seccionActual = if (uiState.selectedTab == 0) AdminSeccionNav.PASEADORES else AdminSeccionNav.CLIENTES
+                    },
+                    onMenuClick = { drawerAbierto = true },
+                    onReporteClick = { reporteSeleccionado = it }
+                )
+            }
+
+            seccionActual == AdminSeccionNav.CATALOGOS -> {
+                AdminCatalogosScreen(
+                    uiState = uiState,
+                    navSeleccion = AdminSeccionNav.CATALOGOS,
+                    onNavSelect = navASeccion,
+                    onMenuClick = { drawerAbierto = true },
+                    onSeleccionarCatalogo = { catalogo ->
+                        viewModel.seleccionarCatalogo(authToken, catalogo)
+                    },
+                    onRecargar = { viewModel.cargarCatalogo(authToken) },
+                    onGuardar = { uuid, request, onExito ->
+                        viewModel.guardarCatalogo(
+                            token = authToken,
+                            tipo = uiState.catalogoTipo,
+                            uuid = uuid,
+                            request = request,
+                            onExito = onExito
+                        )
+                    },
+                    onDesactivar = { uuid, onExito ->
+                        viewModel.cambiarEstadoCatalogo(
+                            token = authToken,
+                            tipo = uiState.catalogoTipo,
+                            uuid = uuid,
+                            activar = false,
+                            onExito = onExito
+                        )
+                    },
+                    onReactivar = { uuid, onExito ->
+                        viewModel.cambiarEstadoCatalogo(
+                            token = authToken,
+                            tipo = uiState.catalogoTipo,
+                            uuid = uuid,
+                            activar = true,
+                            onExito = onExito
+                        )
+                    },
+                    onCargarTiposMascota = {
+                        viewModel.cargarTiposMascotaParaRaza(authToken)
+                    }
+                )
+            }
+
+            seccionActual == AdminSeccionNav.PERFIL -> {
+                Scaffold(
+                    containerColor = BackgroundOffWhite,
+                    bottomBar = {
+                        AdminBottomNav(
+                            selected = AdminSeccionNav.PERFIL,
+                            onSelect = navASeccion
+                        )
+                    }
+                ) { pv ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(pv)
+                            .padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Mi Perfil",
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = PrimaryDark
+                            )
+                            IconButton(onClick = { drawerAbierto = true }) {
+                                Icon(imageVector = Icons.Default.Menu, contentDescription = "Menú", tint = PrimaryDark)
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(48.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(86.dp)
+                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(Color(0xFFFFF7ED)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AccountCircle,
+                                contentDescription = null,
+                                tint = Color(0xFFE65100),
+                                modifier = Modifier.size(64.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(14.dp))
                         Text(
-                            text = "Panel de Administrador",
-                            fontSize = 22.sp,
+                            text = "Administrador PaseaPe",
+                            fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
                             color = PrimaryDark
                         )
                         Text(
-                            text = "Gestión de usuarios y validaciones",
+                            text = "Gestión de reportes, usuarios y sanciones",
                             fontSize = 13.sp,
                             color = Color.Gray
                         )
+                        Spacer(modifier = Modifier.height(28.dp))
+                        Button(
+                            onClick = onLogout,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFC62828)),
+                            modifier = Modifier
+                                .fillMaxWidth(0.75f)
+                                .height(46.dp)
+                        ) {
+                            Text("Cerrar sesión", color = Color.White, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
+            }
 
-                // MENÚ DE OPCIONES / LOGOUT
-                Box {
-                    IconButton(onClick = { menuExpanded = true }) {
-                        Icon(
-                            imageVector = Icons.Default.MoreVert,
-                            contentDescription = "Opciones",
-                            tint = PrimaryDark
+            else -> {
+                Scaffold(
+                    containerColor = BackgroundOffWhite,
+                    bottomBar = {
+                        AdminBottomNav(
+                            selected = seccionActual,
+                            onSelect = navASeccion
                         )
                     }
-                    DropdownMenu(
-                        expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false }
+                ) { paddingValues ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(paddingValues)
                     ) {
-                        DropdownMenuItem(
-                            text = { Text("Cerrar sesión", color = Color(0xFFC62828)) },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ExitToApp,
-                                    contentDescription = "Cerrar sesión",
-                                    tint = Color(0xFFC62828)
+                        // ENCABEZADO CON ÍCONO HAMBURGUESA (OVERLAY_ADM_NavDrawer_Reportes)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(20.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Panel de Administrador",
+                                    fontSize = 22.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = PrimaryDark
                                 )
-                            },
-                            onClick = {
-                                menuExpanded = false
-                                onLogout()
+                                Text(
+                                    text = "Gestión de usuarios y validaciones",
+                                    fontSize = 13.sp,
+                                    color = Color.Gray
+                                )
                             }
-                        )
-                    }
-                }
-            }
 
-            // PESTAÑAS (TABS)
-            PrimaryTabRow(
-                selectedTabIndex = uiState.selectedTab,
-                containerColor = Color.White,
-                contentColor = PrimaryDark
-            ) {
-                tabs.forEachIndexed { index, title ->
-                    Tab(
-                        selected = uiState.selectedTab == index,
-                        onClick = { viewModel.selectTab(index) },
-                        text = {
-                            Text(
-                                text = title,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp
-                            )
-                        }
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // LISTADOS SEGÚN PESTAÑA
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 20.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                if (uiState.isLoading) {
-                    CircularProgressIndicator(color = PrimaryDark)
-                } else {
-                    if (uiState.selectedTab == 0) {
-                        // TAB PASEADORES
-                        if (uiState.paseadores.isEmpty()) {
-                            Text("No hay paseadores registrados", color = Color.Gray)
-                        } else {
-                            LazyColumn(
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
-                                modifier = Modifier.fillMaxSize()
-                            ) {
-                                items(uiState.paseadores) { paseador ->
-                                    AdminPaseadorCardReal(
-                                        paseador = paseador,
-                                        tieneAntecedentes = paseador.detalleIdentifier?.let {
-                                            uiState.antecedentesPorUsuario[it]
-                                        },
-                                        cargandoAntecedentes = uiState.cargandoAntecedentes,
-                                        onClick = { viewModel.openPaseadorDialog(paseador) }
-                                    )
-                                }
+                            IconButton(onClick = { drawerAbierto = true }) {
+                                Icon(
+                                    imageVector = Icons.Default.Menu,
+                                    contentDescription = "Abrir menú",
+                                    tint = PrimaryDark
+                                )
                             }
                         }
-                    } else {
-                        // TAB CLIENTES
-                        if (uiState.clientes.isEmpty()) {
-                            Text("No hay clientes registrados", color = Color.Gray)
-                        } else {
-                            LazyColumn(
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
-                                modifier = Modifier.fillMaxSize()
-                            ) {
-                                items(uiState.clientes) { cliente ->
-                                    AdminClienteCardReal(
-                                        cliente = cliente,
-                                        onClick = { viewModel.openClienteDialog(cliente) }
-                                    )
+
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        // LISTADO SEGÚN LA SECCIÓN DEL NAVBAR INFERIOR
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 20.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (uiState.isLoading) {
+                                CircularProgressIndicator(color = PrimaryDark)
+                            } else {
+                                if (uiState.selectedTab == 0) {
+                                    // SECCIÓN PASEADORES
+                                    if (uiState.paseadores.isEmpty()) {
+                                        Text("No hay paseadores registrados", color = Color.Gray)
+                                    } else {
+                                        LazyColumn(
+                                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                                            modifier = Modifier.fillMaxSize()
+                                        ) {
+                                            items(uiState.paseadores) { paseador ->
+                                                AdminPaseadorCardReal(
+                                                    paseador = paseador,
+                                                    tieneAntecedentes = paseador.detalleIdentifier?.let {
+                                                        uiState.antecedentesPorUsuario[it]
+                                                    },
+                                                    cargandoAntecedentes = uiState.cargandoAntecedentes,
+                                                    onClick = { viewModel.openPaseadorDialog(paseador) }
+                                                )
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    // SECCIÓN CLIENTES
+                                    if (uiState.clientes.isEmpty()) {
+                                        Text("No hay clientes registrados", color = Color.Gray)
+                                    } else {
+                                        LazyColumn(
+                                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                                            modifier = Modifier.fillMaxSize()
+                                        ) {
+                                            items(uiState.clientes) { cliente ->
+                                                AdminClienteCardReal(
+                                                    cliente = cliente,
+                                                    onClick = { viewModel.openClienteDialog(cliente) }
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
+        }
+
+        // Snackbar global: visible en listados, sanciones y catálogos.
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+        )
+
+        if (drawerAbierto) {
+            AdminNavDrawerOverlay(
+                seccionActiva = seccionActual,
+                reportesPendientesCount = pendientesCount,
+                onDismiss = { drawerAbierto = false },
+                onSelectSeccion = { nueva ->
+                    drawerAbierto = false
+                    navASeccion(nueva)
+                },
+                onCerrarSesion = {
+                    drawerAbierto = false
+                    onLogout()
+                }
+            )
         }
     }
 
@@ -270,6 +481,15 @@ fun AdminScreen(
                     token = authToken,
                     clienteUuid = uuid,
                     nuevoEstado = nuevoEstado
+                )
+            },
+            onVerSancionesClick = {
+                val nombre = "${cliente.nombres} ${cliente.apellidos}".trim().ifBlank { "Cliente" }
+                viewModel.closeClienteDialog()
+                usuarioSancionesTarget = AdminSancionesTarget(
+                    nombre = nombre,
+                    rol = "Cliente",
+                    usuarioUuid = cliente.clienteIdentifier.orEmpty()
                 )
             }
         )
@@ -311,6 +531,15 @@ fun AdminScreen(
                         )
                     }
                 }
+            },
+            onVerSancionesClick = {
+                val nombre = "${paseador.nombres} ${paseador.apellidos}".trim().ifBlank { "Paseador" }
+                viewModel.closePaseadorDialog()
+                usuarioSancionesTarget = AdminSancionesTarget(
+                    nombre = nombre,
+                    rol = "Paseador",
+                    usuarioUuid = paseador.detalleIdentifier.orEmpty()
+                )
             }
         )
     }
@@ -522,5 +751,81 @@ fun AdminClienteCardReal(
                 )
             }
         }
+    }
+}
+
+/**
+ * Barra de navegación inferior del panel de administrador
+ * (Clientes · Paseadores · Catálogos · Perfil), según el Figma de
+ * "Catálogos Maestros".
+ */
+@Composable
+fun AdminBottomNav(
+    selected: AdminSeccionNav,
+    onSelect: (AdminSeccionNav) -> Unit
+) {
+    Surface(color = Color.White, shadowElevation = 10.dp) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AdminBottomNavItem(
+                icon = Icons.Default.Person,
+                label = "Clientes",
+                selected = selected == AdminSeccionNav.CLIENTES,
+                onClick = { onSelect(AdminSeccionNav.CLIENTES) }
+            )
+            AdminBottomNavItem(
+                icon = Icons.Default.Pets,
+                label = "Paseadores",
+                selected = selected == AdminSeccionNav.PASEADORES,
+                onClick = { onSelect(AdminSeccionNav.PASEADORES) }
+            )
+            AdminBottomNavItem(
+                icon = Icons.Default.GridView,
+                label = "Catálogos",
+                selected = selected == AdminSeccionNav.CATALOGOS,
+                onClick = { onSelect(AdminSeccionNav.CATALOGOS) }
+            )
+            AdminBottomNavItem(
+                icon = Icons.Default.AccountCircle,
+                label = "Perfil",
+                selected = selected == AdminSeccionNav.PERFIL,
+                onClick = { onSelect(AdminSeccionNav.PERFIL) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun AdminBottomNavItem(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (selected) PrimaryOrange else Color(0xFF64748B),
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = label,
+            fontSize = 10.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) PrimaryOrange else Color(0xFF64748B)
+        )
     }
 }
