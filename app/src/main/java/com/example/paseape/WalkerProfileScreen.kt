@@ -2,6 +2,7 @@ package com.example.paseape
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,14 +19,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EditLocation
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Work
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -35,10 +37,12 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -52,17 +56,23 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.paseape.data.model.ArchivoPendiente
 import com.example.paseape.data.model.DistritoParamDto
 import com.example.paseape.data.model.UpdateProfileRequestDto
-import com.example.paseape.data.model.UsuarioPaseadorDetalleDto
+import com.example.paseape.data.model.soloDocumentosAdjuntos
+import com.example.paseape.ui.components.DocumentosSoloLecturaCard
+import com.example.paseape.ui.components.VisorFotoDialog
+import com.example.paseape.ui.components.descargarDocumento
 import com.example.paseape.ui.theme.BackgroundOffWhite
 import com.example.paseape.ui.theme.PrimaryDark
+import com.example.paseape.ui.theme.PrimaryOrange
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -71,12 +81,28 @@ fun WalkerProfileScreen(
     uiState: WalkerProfileUiState,
     distritos: List<DistritoParamDto>,
     isOperationLoading: Boolean,
+    isDocumentLoading: Boolean,
+    isFotoLoading: Boolean,
+    uploadProgress: Int?,
+    fotoProgress: Int?,
+    documentError: String?,
+    fotoError: String?,
     onRetry: () -> Unit,
-    onActualizarPerfil: (UpdateProfileRequestDto, () -> Unit) -> Unit,
-    onActualizarCobertura: (Int, () -> Unit) -> Unit
+    onActualizarPerfil: (UpdateProfileRequestDto, List<ArchivoPendiente>, () -> Unit) -> Unit,
+    onCambiarFoto: (ArchivoPendiente, () -> Unit) -> Unit,
+    onActualizarCobertura: (Int, () -> Unit) -> Unit,
+    onEliminarDocumento: (String, () -> Unit) -> Unit,
+    onObtenerUrlDescarga: (String, (String) -> Unit) -> Unit,
+    onLimpiarErrorDocumentos: () -> Unit,
+    onVerReputacion: () -> Unit = {},
+    onLogoutClick: () -> Unit
 ) {
     var showEditProfileDialog by remember { mutableStateOf(false) }
     var showUpdateCoverageDialog by remember { mutableStateOf(false) }
+    var showVisorFoto by remember { mutableStateOf(false) }
+    var archivosPendientes by remember { mutableStateOf<List<ArchivoPendiente>>(emptyList()) }
+    var fotoPendiente by remember { mutableStateOf<ArchivoPendiente?>(null) }
+    val context = LocalContext.current
 
     Scaffold(
         topBar = {
@@ -88,6 +114,15 @@ fun WalkerProfileScreen(
                         fontSize = 20.sp,
                         color = PrimaryDark
                     )
+                },
+                actions = {
+                    IconButton(onClick = onLogoutClick) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ExitToApp,
+                            contentDescription = "Cerrar sesión",
+                            tint = PrimaryDark
+                        )
+                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = BackgroundOffWhite)
             )
@@ -172,6 +207,10 @@ fun WalkerProfileScreen(
                 is WalkerProfileUiState.Success -> {
                     val detalle = uiState.detalle
                     val paseador = detalle.paseador
+                    val iniciales = buildString {
+                        detalle.nombres?.take(1)?.let { append(it) }
+                        detalle.apellidos?.take(1)?.let { append(it) }
+                    }.uppercase().ifBlank { "P" }
 
                     Column(
                         modifier = Modifier
@@ -197,29 +236,51 @@ fun WalkerProfileScreen(
                                 Box(
                                     modifier = Modifier
                                         .size(90.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(0xFFF1F5F9))
-                                        .border(2.dp, PrimaryDark.copy(alpha = 0.2f), CircleShape),
-                                    contentAlignment = Alignment.Center
+                                        .clickable {
+                                            fotoPendiente = null
+                                            showVisorFoto = true
+                                        }
                                 ) {
-                                    if (!detalle.fotoPerfilUrl.isNullOrBlank()) {
-                                        AsyncImage(
-                                            model = detalle.fotoPerfilUrl,
-                                            contentDescription = "Foto de perfil",
-                                            modifier = Modifier.fillMaxSize(),
-                                            contentScale = ContentScale.Crop,
-                                            placeholder = painterResource(id = R.drawable.logoperro),
-                                            error = painterResource(id = R.drawable.logoperro)
-                                        )
-                                    } else {
-                                        val inicial1 = detalle.nombres?.take(1).orEmpty()
-                                        val inicial2 = detalle.apellidos?.take(1).orEmpty()
-                                        val iniciales = "$inicial1$inicial2".uppercase()
-                                        Text(
-                                            text = iniciales.ifBlank { "P" },
-                                            fontSize = 32.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = PrimaryDark
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .clip(CircleShape)
+                                            .background(Color(0xFFF1F5F9))
+                                            .border(2.dp, PrimaryDark.copy(alpha = 0.2f), CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (!detalle.fotoPerfilUrl.isNullOrBlank()) {
+                                            AsyncImage(
+                                                model = detalle.fotoPerfilUrl,
+                                                contentDescription = "Foto de perfil",
+                                                modifier = Modifier.fillMaxSize(),
+                                                contentScale = ContentScale.Crop,
+                                                placeholder = painterResource(id = R.drawable.logoperro),
+                                                error = painterResource(id = R.drawable.logoperro)
+                                            )
+                                        } else {
+                                            Text(
+                                                text = iniciales,
+                                                fontSize = 32.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = PrimaryDark
+                                            )
+                                        }
+                                    }
+
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(PrimaryOrange),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.PhotoCamera,
+                                            contentDescription = "Cambiar foto",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(15.dp)
                                         )
                                     }
                                 }
@@ -351,7 +412,8 @@ fun WalkerProfileScreen(
                                     ItemResumenAtributo(
                                         modifier = Modifier.weight(1f),
                                         titulo = "Calificación",
-                                        valor = String.format(Locale.US, "%.1f ⭐", calificacion)
+                                        valor = String.format(Locale.US, "%.1f ⭐", calificacion),
+                                        onClick = onVerReputacion
                                     )
 
                                     val paseos = paseador?.paseosCompletados ?: 0
@@ -371,6 +433,55 @@ fun WalkerProfileScreen(
                                     valor = paseador?.distritoCoberturaDescripcion?.uppercase() ?: "SIN ASIGNAR",
                                     icono = Icons.Default.LocationOn
                                 )
+
+                                Spacer(modifier = Modifier.height(12.dp))
+
+                                // Antecedentes Policiales / Penales: solo lectura en el
+                                // perfil. Agregar o eliminar se hace desde Editar Perfil.
+                                val documentosAdjuntos =
+                                    detalle.digitalDocuments.orEmpty().soloDocumentosAdjuntos()
+                                DocumentosSoloLecturaCard(
+                                    documentos = documentosAdjuntos,
+                                    habilitado = !isDocumentLoading,
+                                    onDescargarDocumento = { documento ->
+                                        documento.uuid?.let { uuid ->
+                                            onObtenerUrlDescarga(uuid) { url ->
+                                                context.descargarDocumento(
+                                                    url = url,
+                                                    nombreArchivo = documento.nombreOriginal
+                                                )
+                                            }
+                                        }
+                                    }
+                                )
+
+                                // Compatibilidad con el campo legado de URL, solo si no
+                                // hay documentos digitales adjuntos (la foto de perfil
+                                // no cuenta como documento).
+                                val legacyUrl = paseador?.antecedentesPolicialesUrl
+                                    ?.takeIf { it.isNotBlank() }
+                                if (documentosAdjuntos.isEmpty() && legacyUrl != null) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Certificado registrado previamente",
+                                            fontSize = 11.sp,
+                                            color = Color(0xFF64748B),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        TextButton(onClick = { context.descargarDocumento(legacyUrl) }) {
+                                            Text(
+                                                text = "Descargar",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = PrimaryDark
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
 
@@ -433,7 +544,12 @@ fun WalkerProfileScreen(
                             }
 
                             Button(
-                                onClick = { showEditProfileDialog = true },
+                                onClick = {
+                                    archivosPendientes = emptyList()
+                                    fotoPendiente = null
+                                    onLimpiarErrorDocumentos()
+                                    showEditProfileDialog = true
+                                },
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = PrimaryDark)
@@ -456,11 +572,72 @@ fun WalkerProfileScreen(
                         EditarPerfilPaseadorDialog(
                             detalle = detalle,
                             distritos = distritos,
+                            documentos = detalle.digitalDocuments.orEmpty().soloDocumentosAdjuntos(),
+                            archivosPendientes = archivosPendientes,
                             isLoading = isOperationLoading,
-                            onDismiss = { showEditProfileDialog = false },
+                            isDocumentLoading = isDocumentLoading,
+                            uploadProgress = uploadProgress,
+                            documentError = documentError,
+                            onArchivosSeleccionados = { nuevos ->
+                                archivosPendientes =
+                                    (archivosPendientes + nuevos)
+                                        .distinctBy { it.uri.toString() }
+                            },
+                            onQuitarArchivo = { archivo ->
+                                archivosPendientes = archivosPendientes
+                                    .filterNot { it.uri == archivo.uri }
+                            },
+                            onEliminarDocumento = { documento ->
+                                documento.uuid?.let { uuid ->
+                                    onEliminarDocumento(uuid) {}
+                                }
+                            },
+                            onDescargarDocumento = { documento ->
+                                documento.uuid?.let { uuid ->
+                                    onObtenerUrlDescarga(uuid) { url ->
+                                        context.descargarDocumento(
+                                            url = url,
+                                            nombreArchivo = documento.nombreOriginal
+                                        )
+                                    }
+                                }
+                            },
+                            onDismiss = {
+                                archivosPendientes = emptyList()
+                                showEditProfileDialog = false
+                            },
                             onConfirm = { req ->
-                                onActualizarPerfil(req) {
+                                onActualizarPerfil(req, archivosPendientes) {
+                                    archivosPendientes = emptyList()
                                     showEditProfileDialog = false
+                                }
+                            }
+                        )
+                    }
+
+                    if (showVisorFoto) {
+                        VisorFotoDialog(
+                            titulo = "Foto de perfil",
+                            fotoUrl = detalle.fotoPerfilUrl,
+                            inicial = iniciales,
+                            fotoPendiente = fotoPendiente,
+                            subiendo = isFotoLoading,
+                            progreso = fotoProgress,
+                            error = fotoError,
+                            onSeleccionarFoto = { fotoPendiente = it },
+                            onGuardarFoto = {
+                                fotoPendiente?.let { foto ->
+                                    onCambiarFoto(foto) {
+                                        fotoPendiente = null
+                                        showVisorFoto = false
+                                    }
+                                }
+                            },
+                            onDescartarPendiente = { fotoPendiente = null },
+                            onDismiss = {
+                                if (!isFotoLoading) {
+                                    fotoPendiente = null
+                                    showVisorFoto = false
                                 }
                             }
                         )
@@ -534,13 +711,10 @@ fun ItemResumenAtributo(
     titulo: String,
     valor: String,
     icono: ImageVector? = null,
-    destacado: Boolean = false
+    destacado: Boolean = false,
+    onClick: (() -> Unit)? = null
 ) {
-    Surface(
-        modifier = modifier,
-        color = Color(0xFFF8FAFC),
-        shape = RoundedCornerShape(12.dp)
-    ) {
+    val contenido: @Composable () -> Unit = {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -574,4 +748,24 @@ fun ItemResumenAtributo(
             }
         }
     }
+
+    if (onClick != null) {
+        Surface(
+            modifier = modifier,
+            color = Color(0xFFF8FAFC),
+            shape = RoundedCornerShape(12.dp),
+            onClick = onClick
+        ) {
+            contenido()
+        }
+    } else {
+        Surface(
+            modifier = modifier,
+            color = Color(0xFFF8FAFC),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            contenido()
+        }
+    }
 }
+

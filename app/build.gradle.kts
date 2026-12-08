@@ -1,3 +1,4 @@
+import org.gradle.api.GradleException
 import java.io.FileInputStream
 import java.util.Properties
 
@@ -14,8 +15,20 @@ val localProperties = Properties().apply {
     }
 }
 
-val baseUrl: String = localProperties.getProperty("BASE_URL")
-    ?: "http://10.0.2.2:7002/api-paseape/"
+fun requireConfig(name: String): String {
+    val value = (localProperties.getProperty(name) ?: System.getenv(name))
+        ?.trim()
+        ?.removeSurrounding("\"")
+        ?.takeIf { it.isNotBlank() }
+    return value ?: throw GradleException(
+        "Falta la variable de configuración obligatoria '$name'. " +
+            "Defínela en local.properties o como variable de entorno."
+    )
+}
+
+val baseUrl: String = requireConfig("BASE_URL")
+val mapsApiKey: String = requireConfig("MAPS_API_KEY")
+val googleWebClientId: String = requireConfig("GOOGLE_WEB_CLIENT_ID")
 
 android {
     namespace = "com.example.paseape"
@@ -32,8 +45,10 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        // Expone BASE_URL en BuildConfig
+        // Expone BASE_URL y GOOGLE_WEB_CLIENT_ID en BuildConfig y la clave de Maps en AndroidManifest
         buildConfigField("String", "BASE_URL", "\"$baseUrl\"")
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
+        manifestPlaceholders["MAPS_API_KEY"] = mapsApiKey
     }
 
     buildTypes {
@@ -41,6 +56,9 @@ android {
             optimization {
                 enable = false
             }
+        }
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 
@@ -52,6 +70,15 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
 }
 
@@ -75,6 +102,11 @@ dependencies {
 
     // Carga de imágenes asíncronas
     implementation("io.coil-kt:coil-compose:2.7.0")
+
+    // Google Maps SDK, Location & Polyline Utils (Sprint 3)
+    implementation("com.google.android.gms:play-services-maps:18.2.0")
+    implementation("com.google.android.gms:play-services-location:21.2.0")
+    implementation("com.google.maps.android:android-maps-utils:3.8.2")
 
     // Credential Manager y Autenticación Google
     implementation("androidx.credentials:credentials:1.3.0")

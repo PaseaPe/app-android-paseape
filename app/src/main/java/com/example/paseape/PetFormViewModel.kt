@@ -12,6 +12,8 @@ import com.example.paseape.data.model.NivelEnergiaParamDto
 import com.example.paseape.data.model.RazaParamDto
 import com.example.paseape.data.model.TamanoMascotaParamDto
 import com.example.paseape.data.model.TipoMascotaParamDto
+import com.example.paseape.data.network.ApiErrorContext
+import com.example.paseape.data.network.ApiErrorMapper
 import com.example.paseape.data.network.RetrofitClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,7 +46,6 @@ data class PetFormUiState(
     val sociableConPerros: Boolean = true,
     val sociableConPersonas: Boolean = true,
     val precaucionesMedicas: String = "",
-    val fotoUrl: String = "",
 
     // Banderas de estado
     val isLoading: Boolean = false,
@@ -97,7 +98,7 @@ class PetFormViewModel : ViewModel() {
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            errorMessage = "No se pudieron cargar los catálogos maestros (HTTP ${response.code()})"
+                            errorMessage = ApiErrorMapper.fromResponse(response, ApiErrorContext.PET)
                         )
                     }
                 }
@@ -106,7 +107,7 @@ class PetFormViewModel : ViewModel() {
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        errorMessage = "Error de red al cargar catálogos: ${e.localizedMessage}"
+                        errorMessage = ApiErrorMapper.fromThrowable(e, ApiErrorContext.PET)
                     )
                 }
             }
@@ -172,8 +173,7 @@ class PetFormViewModel : ViewModel() {
                 esterilizado = mascota.esterilizado == 1,
                 sociableConPerros = mascota.sociableConPerros == 1,
                 sociableConPersonas = mascota.sociableConPersonas == 1,
-                precaucionesMedicas = mascota.precaucionesMedicas.orEmpty(),
-                fotoUrl = mascota.fotoUrl.orEmpty()
+                precaucionesMedicas = mascota.precaucionesMedicas.orEmpty()
             )
         }
     }
@@ -263,10 +263,6 @@ class PetFormViewModel : ViewModel() {
         _uiState.update { it.copy(precaucionesMedicas = precauciones) }
     }
 
-    fun onFotoUrlChange(fotoUrl: String) {
-        _uiState.update { it.copy(fotoUrl = fotoUrl) }
-    }
-
     fun clearError() {
         _uiState.update { it.copy(errorMessage = null) }
     }
@@ -318,8 +314,7 @@ class PetFormViewModel : ViewModel() {
             esterilizado = if (state.esterilizado) 1 else 0,
             sociableConPerros = if (state.sociableConPerros) 1 else 0,
             sociableConPersonas = if (state.sociableConPersonas) 1 else 0,
-            precaucionesMedicas = state.precaucionesMedicas.trim(),
-            fotoUrl = state.fotoUrl.trim().ifBlank { null }
+            precaucionesMedicas = state.precaucionesMedicas.trim()
         )
         return CrearMascotaRequest(
             usuarioUuid = usuarioUuid,
@@ -347,8 +342,7 @@ class PetFormViewModel : ViewModel() {
             esterilizado = if (state.esterilizado) 1 else 0,
             sociableConPerros = if (state.sociableConPerros) 1 else 0,
             sociableConPersonas = if (state.sociableConPersonas) 1 else 0,
-            precaucionesMedicas = state.precaucionesMedicas.trim(),
-            fotoUrl = state.fotoUrl.trim().ifBlank { null }
+            precaucionesMedicas = state.precaucionesMedicas.trim()
         )
     }
 
@@ -370,11 +364,10 @@ class PetFormViewModel : ViewModel() {
                         onSuccess()
                     }
                 } else {
-                    val msg = response.message().ifBlank { "HTTP ${response.code()}" }
                     _uiState.update {
                         it.copy(
                             isSubmitting = false,
-                            errorMessage = "Error al crear mascota: $msg"
+                            errorMessage = ApiErrorMapper.fromResponse(response, ApiErrorContext.PET)
                         )
                     }
                 }
@@ -383,7 +376,7 @@ class PetFormViewModel : ViewModel() {
                 _uiState.update {
                     it.copy(
                         isSubmitting = false,
-                        errorMessage = "Error de red al crear mascota: ${e.localizedMessage}"
+                        errorMessage = ApiErrorMapper.fromThrowable(e, ApiErrorContext.PET)
                     )
                 }
             }
@@ -408,11 +401,10 @@ class PetFormViewModel : ViewModel() {
                         onSuccess()
                     }
                 } else {
-                    val msg = response.message().ifBlank { "HTTP ${response.code()}" }
                     _uiState.update {
                         it.copy(
                             isSubmitting = false,
-                            errorMessage = "Error al actualizar mascota: $msg"
+                            errorMessage = ApiErrorMapper.fromResponse(response, ApiErrorContext.PET)
                         )
                     }
                 }
@@ -421,7 +413,7 @@ class PetFormViewModel : ViewModel() {
                 _uiState.update {
                     it.copy(
                         isSubmitting = false,
-                        errorMessage = "Error de red al actualizar mascota: ${e.localizedMessage}"
+                        errorMessage = ApiErrorMapper.fromThrowable(e, ApiErrorContext.PET)
                     )
                 }
             }

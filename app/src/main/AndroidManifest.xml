@@ -3,6 +3,11 @@
     xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:usesCleartextTraffic="true"
@@ -14,6 +19,11 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.PaseaPE">
+
+        <meta-data
+            android:name="com.google.android.geo.API_KEY"
+            android:value="${MAPS_API_KEY}" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -56,12 +66,35 @@
             android:exported="false"
             android:theme="@style/Theme.PaseaPE" />
         <activity
+            android:name=".SolicitudDetallePaseadorActivity"
+            android:exported="false"
+            android:theme="@style/Theme.PaseaPE" />
+        <activity
+            android:name=".PaseoActivoPaseadorActivity"
+            android:exported="false"
+            android:theme="@style/Theme.PaseaPE" />
+        <activity
+            android:name=".PaseoResumenPaseadorActivity"
+            android:exported="false"
+            android:theme="@style/Theme.PaseaPE" />
+        <activity
             android:name=".WalkerDashboardActivity"
             android:exported="false"
             android:theme="@style/Theme.PaseaPE" />
+        <activity android:name=".PaseosActivity" />
+        <activity android:name=".NotificacionesActivity" />
+        <activity
+            android:name=".MiReputacionPaseadorActivity"
+            android:exported="false"
+            android:theme="@style/Theme.PaseaPE" />
+        <activity
+            android:name=".ReservaPaseoActivity"
+            android:exported="false" />
 
-
-
+        <service
+            android:name=".PaseoUbicacionForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
 
     </application>
 

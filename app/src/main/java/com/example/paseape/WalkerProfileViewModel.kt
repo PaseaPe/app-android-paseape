@@ -1,12 +1,18 @@
 package com.example.paseape
 
+import android.content.ContentResolver
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.paseape.data.model.ArchivoPendiente
 import com.example.paseape.data.model.DistritoParamDto
 import com.example.paseape.data.model.UpdateCoverageRequestDto
 import com.example.paseape.data.model.UpdateProfileRequestDto
 import com.example.paseape.data.model.UsuarioPaseadorDetalleDto
+import com.example.paseape.data.network.ApiErrorContext
+import com.example.paseape.data.network.ApiErrorMapper
+import com.example.paseape.data.network.DocumentoUpload
+import com.example.paseape.data.network.FotoUpload
 import com.example.paseape.data.network.RetrofitClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -38,6 +44,29 @@ class WalkerProfileViewModel : ViewModel() {
     private val _userMessage = MutableSharedFlow<String>()
     val userMessage: SharedFlow<String> = _userMessage.asSharedFlow()
 
+    private val _isDocumentLoading = MutableStateFlow(false)
+    val isDocumentLoading: StateFlow<Boolean> = _isDocumentLoading.asStateFlow()
+
+    private val _uploadProgress = MutableStateFlow<Int?>(null)
+    val uploadProgress: StateFlow<Int?> = _uploadProgress.asStateFlow()
+
+    private val _documentError = MutableStateFlow<String?>(null)
+    val documentError: StateFlow<String?> = _documentError.asStateFlow()
+
+    private val _isFotoLoading = MutableStateFlow(false)
+    val isFotoLoading: StateFlow<Boolean> = _isFotoLoading.asStateFlow()
+
+    private val _fotoProgress = MutableStateFlow<Int?>(null)
+    val fotoProgress: StateFlow<Int?> = _fotoProgress.asStateFlow()
+
+    private val _fotoError = MutableStateFlow<String?>(null)
+    val fotoError: StateFlow<String?> = _fotoError.asStateFlow()
+
+    fun limpiarErrorDocumentos() {
+        _documentError.value = null
+        _fotoError.value = null
+    }
+
     fun cargarParametros(token: String?) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
@@ -62,7 +91,7 @@ class WalkerProfileViewModel : ViewModel() {
         cargarParametros(token)
 
         if (usuarioUuid.isBlank()) {
-            _uiState.value = WalkerProfileUiState.Error("Identificador del usuario paseador no encontrado en sesión.")
+            _uiState.value = WalkerProfileUiState.Error("No se encontró el identificador del paseador.")
             return
         }
 
@@ -78,21 +107,23 @@ class WalkerProfileViewModel : ViewModel() {
                 withContext(Dispatchers.Main) {
                     if (response.isSuccessful) {
                         val body = response.body()
-                        val detalle = body?.response
+                        val detalle = body?.response?.extraerUsuario()
                         if (detalle != null) {
                             _uiState.value = WalkerProfileUiState.Success(detalle)
                         } else {
                             _uiState.value = WalkerProfileUiState.Error("No se encontraron los datos del perfil de paseador.")
                         }
                     } else {
-                        val rawError = response.errorBody()?.string()?.takeIf { it.isNotBlank() }
-                        val errorMsg = rawError ?: "HTTP ${response.code()} ${response.message()}".trim()
-                        _uiState.value = WalkerProfileUiState.Error("Error al cargar perfil: $errorMsg")
+                        _uiState.value = WalkerProfileUiState.Error(
+                            ApiErrorMapper.fromResponse(response, ApiErrorContext.WALKER)
+                        )
                     }
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
-                    _uiState.value = WalkerProfileUiState.Error("Error de red: ${e.localizedMessage ?: "No se pudo conectar al servidor"}")
+                    _uiState.value = WalkerProfileUiState.Error(
+                        ApiErrorMapper.fromThrowable(e, ApiErrorContext.WALKER)
+                    )
                 }
             }
         }
@@ -102,9 +133,14 @@ class WalkerProfileViewModel : ViewModel() {
         token: String,
         usuarioUuid: String,
         req: UpdateProfileRequestDto,
+        archivosPendientes: List<ArchivoPendiente> = emptyList(),
+        resolver: ContentResolver? = null,
         onSuccess: () -> Unit
     ) {
+        if (_isOperationLoading.value || _isDocumentLoading.value || _isFotoLoading.value) return
+
         _isOperationLoading.value = true
+        _documentError.value = null
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val authHeader = if (token.startsWith("Bearer ")) token else "Bearer $token"
@@ -113,22 +149,45 @@ class WalkerProfileViewModel : ViewModel() {
                     request = req
                 )
 
-                withContext(Dispatchers.Main) {
-                    _isOperationLoading.value = false
-                    if (response.isSuccessful) {
-                        _userMessage.emit("Perfil de paseador actualizado correctamente.")
-                        onSuccess()
-                        cargarPerfil(token, usuarioUuid)
-                    } else {
-                        val rawError = response.errorBody()?.string()?.takeIf { it.isNotBlank() }
-                        val errorMsg = rawError ?: "HTTP ${response.code()} ${response.message()}".trim()
-                        _userMessage.emit("Error al actualizar perfil: $errorMsg")
+                if (response.isSuccessful) {
+                    _userMessage.emit("Perfil de paseador actualizado correctamente.")
+
+                    val errorDocumentos =
+                        if (archivosPendientes.isNotEmpty() && resolver != null) {
+                            enviarAntecedentes(
+                                token = token,
+                                usuarioUuid = usuarioUuid,
+                                archivos = archivosPendientes,
+                                resolver = resolver
+                            )
+                        } else {
+                            null
+                        }
+
+                    cargarPerfilSilencioso(token, usuarioUuid)
+
+                    withContext(Dispatchers.Main) {
+                        _isOperationLoading.value = false
+                        if (errorDocumentos != null) _documentError.value = errorDocumentos
+
+                        if (errorDocumentos == null) {
+                            onSuccess()
+                        }
+                    }
+                } else {
+                    withContext(Dispatchers.Main) {
+                        _isOperationLoading.value = false
+                        _userMessage.emit(
+                            ApiErrorMapper.fromResponse(response, ApiErrorContext.WALKER)
+                        )
                     }
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
                     _isOperationLoading.value = false
-                    _userMessage.emit("Error de conexión: ${e.localizedMessage ?: "No se pudo conectar al servidor"}")
+                    _userMessage.emit(
+                        ApiErrorMapper.fromThrowable(e, ApiErrorContext.WALKER)
+                    )
                 }
             }
         }
@@ -158,18 +217,254 @@ class WalkerProfileViewModel : ViewModel() {
                     if (response.isSuccessful) {
                         _userMessage.emit("Distrito de cobertura actualizado exitosamente.")
                         onSuccess()
-                        cargarPerfil(token, usuarioUuid)
+                        cargarPerfilSilencioso(token, usuarioUuid)
                     } else {
-                        val rawError = response.errorBody()?.string()?.takeIf { it.isNotBlank() }
-                        val errorMsg = rawError ?: "HTTP ${response.code()} ${response.message()}".trim()
-                        _userMessage.emit("Error al actualizar cobertura: $errorMsg")
+                        _userMessage.emit(
+                            ApiErrorMapper.fromResponse(response, ApiErrorContext.WALKER)
+                        )
                     }
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
                     _isOperationLoading.value = false
-                    _userMessage.emit("Error de conexión: ${e.localizedMessage ?: "No se pudo conectar al servidor"}")
+                    _userMessage.emit(
+                        ApiErrorMapper.fromThrowable(e, ApiErrorContext.WALKER)
+                    )
                 }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Documentos de antecedentes (subir / descargar / eliminar)
+    // ------------------------------------------------------------------
+
+    /**
+     * Envía la foto de perfil del paseador al backend y devuelve el mensaje de
+     * error, o `null` si todo salió bien.
+     */
+    private suspend fun enviarFoto(
+        token: String,
+        foto: ArchivoPendiente,
+        resolver: ContentResolver
+    ): String? {
+        _isFotoLoading.value = true
+        _fotoProgress.value = 0
+        return try {
+            val authHeader = if (token.startsWith("Bearer ")) token else "Bearer $token"
+            val parte = FotoUpload.crearParte(resolver, foto) { porcentaje ->
+                _fotoProgress.value = porcentaje
+            }
+
+            if (parte == null) {
+                "No se pudo leer la imagen seleccionada."
+            } else {
+                val response = RetrofitClient.apiService.subirFotoPaseador(authHeader, parte)
+                if (response.isSuccessful) {
+                    _userMessage.emit("Foto de perfil actualizada correctamente.")
+                    null
+                } else {
+                    ApiErrorMapper.fromResponse(response, ApiErrorContext.WALKER)
+                }
+            }
+        } catch (e: Exception) {
+            ApiErrorMapper.fromThrowable(e, ApiErrorContext.WALKER)
+        } finally {
+            _isFotoLoading.value = false
+            _fotoProgress.value = null
+        }
+    }
+
+    /**
+     * Sube/reemplaza la foto de perfil del paseador desde el visor de foto.
+     * [onSuccess] se ejecuta en el hilo principal cuando el backend confirma.
+     */
+    fun subirFotoPerfil(
+        token: String,
+        usuarioUuid: String,
+        foto: ArchivoPendiente,
+        resolver: ContentResolver,
+        onSuccess: () -> Unit
+    ) {
+        if (_isFotoLoading.value) return
+
+        _fotoError.value = null
+        viewModelScope.launch(Dispatchers.IO) {
+            val error = enviarFoto(token, foto, resolver)
+            if (error == null) cargarPerfilSilencioso(token, usuarioUuid)
+
+            withContext(Dispatchers.Main) {
+                _fotoError.value = error
+                if (error == null) onSuccess()
+            }
+        }
+    }
+
+    /**
+     * Envía los archivos seleccionados al backend y devuelve el mensaje de
+     * error, o `null` si todo salió bien. Se usa desde [actualizarPerfil] para
+     * subir los documentos justo después de guardar los datos del perfil.
+     */
+    private suspend fun enviarAntecedentes(
+        token: String,
+        usuarioUuid: String,
+        archivos: List<ArchivoPendiente>,
+        resolver: ContentResolver
+    ): String? {
+        _isDocumentLoading.value = true
+        _uploadProgress.value = 0
+        return try {
+            val authHeader = if (token.startsWith("Bearer ")) token else "Bearer $token"
+            val partes = DocumentoUpload.crearPartes(resolver, archivos) { porcentaje ->
+                _uploadProgress.value = porcentaje
+            }
+
+            if (partes.isEmpty()) {
+                "No se pudieron leer los archivos seleccionados."
+            } else {
+                val response = RetrofitClient.apiService.subirAntecedentes(
+                    token = authHeader,
+                    usuarioUuid = usuarioUuid,
+                    files = partes
+                )
+
+                if (response.isSuccessful) {
+                    val documentos = response.body()?.response.orEmpty()
+                    if (documentos.isEmpty()) {
+                        // 2xx sin documentos: el backend no persistió ningún archivo.
+                        "El servidor no confirmó ningún archivo. Intenta de nuevo."
+                    } else {
+                        _userMessage.emit("Documento(s) subido(s) correctamente.")
+                        null
+                    }
+                } else {
+                    ApiErrorMapper.fromResponse(response, ApiErrorContext.WALKER)
+                }
+            }
+        } catch (e: Exception) {
+            ApiErrorMapper.fromThrowable(e, ApiErrorContext.WALKER)
+        } finally {
+            _isDocumentLoading.value = false
+            _uploadProgress.value = null
+        }
+    }
+
+    fun eliminarDocumento(
+        token: String,
+        usuarioUuid: String,
+        documentUuid: String,
+        onSuccess: () -> Unit = {}
+    ) {
+        if (documentUuid.isBlank() || _isDocumentLoading.value) return
+
+        _isDocumentLoading.value = true
+        _documentError.value = null
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val authHeader = if (token.startsWith("Bearer ")) token else "Bearer $token"
+                val response = RetrofitClient.apiService.eliminarDocumento(
+                    token = authHeader,
+                    documentUuid = documentUuid
+                )
+
+                withContext(Dispatchers.Main) {
+                    _isDocumentLoading.value = false
+                    if (response.isSuccessful) {
+                        _userMessage.emit("Documento eliminado correctamente.")
+                        onSuccess()
+                        cargarPerfilSilencioso(token, usuarioUuid)
+                    } else {
+                        _documentError.value =
+                            ApiErrorMapper.fromResponse(response, ApiErrorContext.WALKER)
+                    }
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    _isDocumentLoading.value = false
+                    _documentError.value =
+                        ApiErrorMapper.fromThrowable(e, ApiErrorContext.WALKER)
+                }
+            }
+        }
+    }
+
+    fun obtenerUrlDescarga(
+        token: String,
+        documentUuid: String,
+        onUrl: (String) -> Unit
+    ) {
+        if (documentUuid.isBlank()) return
+
+        _documentError.value = null
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val authHeader = if (token.startsWith("Bearer ")) token else "Bearer $token"
+                val response = RetrofitClient.apiService.descargarDocumento(
+                    token = authHeader,
+                    documentUuid = documentUuid
+                )
+
+                withContext(Dispatchers.Main) {
+                    val url = response.body()?.response?.url
+                    if (response.isSuccessful && !url.isNullOrBlank()) {
+                        onUrl(url)
+                    } else {
+                        _documentError.value =
+                            ApiErrorMapper.fromResponse(response, ApiErrorContext.WALKER)
+                    }
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    _documentError.value =
+                        ApiErrorMapper.fromThrowable(e, ApiErrorContext.WALKER)
+                }
+            }
+        }
+    }
+
+    /**
+     * Refresca el detalle del paseador consumiendo la misma ruta del perfil,
+     * sin pasar por [WalkerProfileUiState.Loading] para no parpadear la pantalla
+     * ni cerrar los diálogos abiertos.
+     *
+     * El dashboard permanece vivo detrás de "Paseo Activo", así que sin este
+     * refresco la información de paseos completados se quedaría vieja hasta
+     * volver a iniciar sesión.
+     */
+    fun refrescarPerfil(token: String, usuarioUuid: String) {
+        cargarPerfilSilencioso(token, usuarioUuid)
+    }
+
+    /**
+     * Recarga el detalle del paseador sin pasar por [WalkerProfileUiState.Loading],
+     * para no cerrar los diálogos abiertos sobre la pantalla de perfil.
+     */
+    private fun cargarPerfilSilencioso(token: String, usuarioUuid: String) {
+        if (usuarioUuid.isBlank()) return
+
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val authHeader = if (token.startsWith("Bearer ")) token else "Bearer $token"
+                val response = RetrofitClient.apiService.getWalkerDetail(
+                    token = authHeader,
+                    userUuid = usuarioUuid
+                )
+
+                if (response.isSuccessful) {
+                    val detalle = response.body()?.response?.extraerUsuario()
+                    if (detalle != null) {
+                        withContext(Dispatchers.Main) {
+                            _uiState.value = WalkerProfileUiState.Success(detalle)
+                        }
+                    }
+                } else {
+                    Log.e(
+                        "WALKER_PROFILE",
+                        "No se pudo refrescar el perfil: HTTP ${response.code()}"
+                    )
+                }
+            } catch (e: Exception) {
+                Log.e("WALKER_PROFILE", "Error al refrescar el perfil", e)
             }
         }
     }

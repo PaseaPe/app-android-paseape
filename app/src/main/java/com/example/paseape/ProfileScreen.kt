@@ -3,16 +3,17 @@ package com.example.paseape
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Edit
@@ -34,6 +36,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Pets
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
@@ -42,7 +45,11 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,7 +58,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -76,25 +82,34 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
 import com.example.paseape.data.model.ActualizarPerfilReqDto
-import com.example.paseape.data.model.CrearMascotaPayload
+import com.example.paseape.data.model.ArchivoPendiente
 import com.example.paseape.data.model.CrearMascotaRequest
+import com.example.paseape.data.model.DistritoParamDto
 import com.example.paseape.data.model.MascotaData
 import com.example.paseape.data.model.UsuarioClienteData
+import com.example.paseape.ui.components.VisorFotoDialog
 import com.example.paseape.ui.theme.BackgroundOffWhite
 import com.example.paseape.ui.theme.CardSurface
 import com.example.paseape.ui.theme.PrimaryDark
+import com.example.paseape.ui.theme.PrimaryOrange
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileScreen(
     uiState: ProfileUiState,
+    distritos: List<DistritoParamDto> = emptyList(),
     onRetry: () -> Unit,
     onLogoutClick: () -> Unit = {},
     onLogout: () -> Unit = onLogoutClick,
     onBack: () -> Unit = {},
     onGuardarPerfil: (ActualizarPerfilReqDto) -> Unit = {},
     onCrearMascota: (CrearMascotaRequest) -> Unit = {},
+    onCambiarFoto: (ArchivoPendiente, () -> Unit) -> Unit = { _, _ -> },
+    isFotoLoading: Boolean = false,
+    fotoProgress: Int? = null,
+    fotoError: String? = null,
     onMascotaClick: (MascotaData) -> Unit = {},
+    onVerEstadoCuentaClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Scaffold(
@@ -155,10 +170,16 @@ fun ProfileScreen(
                 is ProfileUiState.Success -> {
                     ProfileSuccessContent(
                         usuario = uiState.data,
+                        distritos = distritos,
                         onLogout = onLogoutClick,
                         onGuardarPerfil = onGuardarPerfil,
                         onCrearMascota = onCrearMascota,
-                        onMascotaClick = onMascotaClick
+                        onCambiarFoto = onCambiarFoto,
+                        isFotoLoading = isFotoLoading,
+                        fotoProgress = fotoProgress,
+                        fotoError = fotoError,
+                        onMascotaClick = onMascotaClick,
+                        onVerEstadoCuentaClick = onVerEstadoCuentaClick
                     )
                 }
             }
@@ -288,17 +309,28 @@ fun ProfileErrorContent(
 @Composable
 fun ProfileSuccessContent(
     usuario: UsuarioClienteData,
+    distritos: List<DistritoParamDto> = emptyList(),
     onLogout: () -> Unit,
     onGuardarPerfil: (ActualizarPerfilReqDto) -> Unit,
     onCrearMascota: (CrearMascotaRequest) -> Unit,
-    onMascotaClick: (MascotaData) -> Unit
+    onCambiarFoto: (ArchivoPendiente, () -> Unit) -> Unit,
+    isFotoLoading: Boolean,
+    fotoProgress: Int?,
+    fotoError: String?,
+    onMascotaClick: (MascotaData) -> Unit,
+    onVerEstadoCuentaClick: () -> Unit = {}
 ) {
     val detalle = usuario.detalleCliente
     val mascotas = detalle?.mascotas ?: emptyList()
 
-    var showLogoutDialog by remember { mutableStateOf(false) }
     var showEditProfileDialog by remember { mutableStateOf(false) }
     var showAddPetDialog by remember { mutableStateOf(false) }
+    var showVisorFoto by remember { mutableStateOf(false) }
+    var fotoPendiente by remember { mutableStateOf<ArchivoPendiente?>(null) }
+
+    val inicialNombre = usuario.nombres?.firstOrNull()?.toString() ?: "U"
+    val inicialApellido = usuario.apellidos?.firstOrNull()?.toString() ?: ""
+    val avatarText = "$inicialNombre$inicialApellido".uppercase()
 
     LazyColumn(
         modifier = Modifier
@@ -307,7 +339,7 @@ fun ProfileSuccessContent(
         verticalArrangement = Arrangement.spacedBy(16.dp),
         contentPadding = PaddingValues(vertical = 12.dp)
     ) {
-        // ENCABEZADO: INFORMACIÓN DEL USUARIO CLIENTE
+        // ENCABEZADO: INFORMACIÓN DEL USUARIO CLIENTE (Alineado con Foto de Perfil)
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -316,26 +348,65 @@ fun ProfileSuccessContent(
                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
             ) {
                 Column(
-                    modifier = Modifier.padding(20.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    val inicialNombre = usuario.nombres?.firstOrNull()?.toString() ?: "U"
-                    val inicialApellido = usuario.apellidos?.firstOrNull()?.toString() ?: ""
-                    val avatarText = "$inicialNombre$inicialApellido".uppercase()
+                    val fotoPerfilUrl = usuario.fotoUrlEfectiva
 
                     Box(
                         modifier = Modifier
-                            .size(76.dp)
-                            .clip(CircleShape)
-                            .background(PrimaryDark),
-                        contentAlignment = Alignment.Center
+                            .size(90.dp)
+                            .clickable {
+                                fotoPendiente = null
+                                showVisorFoto = true
+                            }
                     ) {
-                        Text(
-                            text = avatarText,
-                            fontSize = 26.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(CircleShape)
+                                .background(
+                                    if (!fotoPerfilUrl.isNullOrBlank()) Color(0xFFF1F5F9) else PrimaryDark
+                                )
+                                .border(2.dp, PrimaryDark.copy(alpha = 0.2f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (!fotoPerfilUrl.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = fotoPerfilUrl,
+                                    contentDescription = "Foto de perfil",
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop,
+                                    placeholder = painterResource(id = R.drawable.logoperro),
+                                    error = painterResource(id = R.drawable.logoperro)
+                                )
+                            } else {
+                                Text(
+                                    text = avatarText,
+                                    fontSize = 28.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                            }
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(PrimaryOrange),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PhotoCamera,
+                                contentDescription = "Cambiar foto",
+                                tint = Color.White,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
@@ -552,81 +623,12 @@ fun ProfileSuccessContent(
                 )
             }
         }
-
-        // BOTÓN CERRAR SESIÓN
-        item {
-            Spacer(modifier = Modifier.height(8.dp))
-            Button(
-                onClick = { showLogoutDialog = true },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD32F2F))
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ExitToApp,
-                    contentDescription = "Cerrar sesión",
-                    tint = Color.White
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Cerrar Sesión",
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-            }
-            Spacer(modifier = Modifier.height(16.dp))
-        }
-    }
-
-    if (showLogoutDialog) {
-        AlertDialog(
-            onDismissRequest = { showLogoutDialog = false },
-            shape = RoundedCornerShape(20.dp),
-            containerColor = Color.White,
-            title = {
-                Text(
-                    text = "Cerrar Sesión",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp,
-                    color = PrimaryDark
-                )
-            },
-            text = {
-                Text(
-                    text = "¿Estás seguro de que deseas salir de tu cuenta de PaseaPE?",
-                    fontSize = 14.sp,
-                    color = Color.DarkGray
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showLogoutDialog = false
-                        onLogout()
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD32F2F))
-                ) {
-                    Text("Sí, salir", color = Color.White)
-                }
-            },
-            dismissButton = {
-                OutlinedButton(
-                    onClick = { showLogoutDialog = false },
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text("Cancelar", color = Color.Gray)
-                }
-            }
-        )
     }
 
     if (showEditProfileDialog) {
         EditarPerfilDialog(
             usuario = usuario,
+            distritos = distritos,
             onDismiss = { showEditProfileDialog = false },
             onConfirm = { req ->
                 showEditProfileDialog = false
@@ -645,11 +647,41 @@ fun ProfileSuccessContent(
             }
         )
     }
+
+    if (showVisorFoto) {
+        VisorFotoDialog(
+            titulo = "Foto de perfil",
+            fotoUrl = usuario.fotoUrlEfectiva,
+            inicial = avatarText,
+            fotoPendiente = fotoPendiente,
+            subiendo = isFotoLoading,
+            progreso = fotoProgress,
+            error = fotoError,
+            onSeleccionarFoto = { fotoPendiente = it },
+            onGuardarFoto = {
+                fotoPendiente?.let { foto ->
+                    onCambiarFoto(foto) {
+                        fotoPendiente = null
+                        showVisorFoto = false
+                    }
+                }
+            },
+            onDescartarPendiente = { fotoPendiente = null },
+            onDismiss = {
+                if (!isFotoLoading) {
+                    fotoPendiente = null
+                    showVisorFoto = false
+                }
+            }
+        )
+    }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditarPerfilDialog(
     usuario: UsuarioClienteData,
+    distritos: List<DistritoParamDto> = emptyList(),
     onDismiss: () -> Unit,
     onConfirm: (ActualizarPerfilReqDto) -> Unit
 ) {
@@ -662,6 +694,16 @@ fun EditarPerfilDialog(
     var contactoEmergenciaNombre by remember { mutableStateOf(detalle?.contactoEmergenciaNombre ?: "") }
     var contactoEmergenciaTelefono by remember { mutableStateOf(detalle?.contactoEmergenciaTelefono ?: "") }
     var notasAdicionales by remember { mutableStateOf(detalle?.notasAdicionales ?: "") }
+
+    val currentDistritoId = detalle?.distritoId
+    val currentDistritoDesc = detalle?.distritoDescripcion
+    var selectedDistrito by remember(distritos, currentDistritoId, currentDistritoDesc) {
+        mutableStateOf(
+            distritos.find { it.id == currentDistritoId }
+                ?: distritos.find { it.descripcion.equals(currentDistritoDesc, ignoreCase = true) }
+        )
+    }
+    var dropdownExpanded by remember { mutableStateOf(false) }
 
     Dialog(onDismissRequest = onDismiss) {
         Card(
@@ -712,6 +754,46 @@ fun EditarPerfilDialog(
                     shape = RoundedCornerShape(10.dp)
                 )
 
+                // Selector de Distrito
+                ExposedDropdownMenuBox(
+                    expanded = dropdownExpanded,
+                    onExpandedChange = { if (distritos.isNotEmpty()) dropdownExpanded = it },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    OutlinedTextField(
+                        value = selectedDistrito?.descripcion
+                            ?: currentDistritoDesc?.takeIf { it.isNotBlank() }
+                            ?: if (distritos.isEmpty()) "Cargando distritos..." else "Selecciona tu distrito",
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Distrito") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = dropdownExpanded) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .menuAnchor(
+                                ExposedDropdownMenuAnchorType.PrimaryNotEditable,
+                                enabled = distritos.isNotEmpty()
+                            ),
+                        shape = RoundedCornerShape(10.dp)
+                    )
+
+                    ExposedDropdownMenu(
+                        expanded = dropdownExpanded,
+                        onDismissRequest = { dropdownExpanded = false },
+                        modifier = Modifier.background(Color.White)
+                    ) {
+                        distritos.forEach { distrito ->
+                            DropdownMenuItem(
+                                text = { Text(distrito.descripcion, fontSize = 13.sp) },
+                                onClick = {
+                                    selectedDistrito = distrito
+                                    dropdownExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+
                 OutlinedTextField(
                     value = direccion,
                     onValueChange = { direccion = it },
@@ -761,6 +843,7 @@ fun EditarPerfilDialog(
                                 nombres = nombres.trim().ifBlank { null },
                                 apellidos = apellidos.trim().ifBlank { null },
                                 telefono = telefono.trim().ifBlank { null },
+                                distritoId = selectedDistrito?.id,
                                 direccionReferencia = direccion.trim().ifBlank { null },
                                 contactoEmergenciaNombre = contactoEmergenciaNombre.trim().ifBlank { null },
                                 contactoEmergenciaTelefono = contactoEmergenciaTelefono.trim().ifBlank { null },
@@ -799,7 +882,7 @@ fun MascotaItemCard(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                val fotoUrl = mascota.fotoUrl?.takeIf { it.isNotBlank() }
+                val fotoUrl = mascota.fotoUrlEfectiva
                 if (fotoUrl != null) {
                     AsyncImage(
                         model = fotoUrl,
