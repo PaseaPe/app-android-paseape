@@ -22,6 +22,17 @@ data class UsuarioSancionDto(
     @SerializedName("creado_el") val creadoEl: String? = null
 )
 
+/**
+ * Puntos vigentes y penalidades de un usuario consultado por el admin
+ * (`GET /admin/usuarios/{uuid}/sanciones/resumen`). Las fechas llegan ya en
+ * hora de Lima.
+ */
+data class ResumenSancionesUsuarioDto(
+    @SerializedName("usuario_uuid") val usuarioUuid: String? = null,
+    @SerializedName("puntos_vigentes") val puntosVigentes: Int? = 0,
+    @SerializedName("penalidades_vigentes") val penalidadesVigentes: List<UsuarioPenalidadResDto> = emptyList()
+)
+
 /** Cuerpo de `POST /admin/usuarios/{uuid}/sanciones` (HU40). */
 data class RegistrarSancionReqDto(
     @SerializedName("tipo_sancion") val tipoSancion: String,

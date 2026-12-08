@@ -11,6 +11,9 @@ import com.example.paseape.data.model.EstadoVerificacionPaseador
 import com.example.paseape.data.model.PaseadorAdminDto
 import com.example.paseape.data.model.UsuarioEstado
 import com.example.paseape.data.model.UsuarioSancionDto
+import com.example.paseape.data.model.ResumenSancionesUsuarioDto
+import com.example.paseape.data.model.CodigoAdminDto
+import com.example.paseape.data.model.CodigoAdminReqDto
 import com.example.paseape.data.model.RegistrarSancionReqDto
 import com.example.paseape.data.model.LevantarSancionReqDto
 import com.example.paseape.data.model.CatalogoItemDto
@@ -61,6 +64,17 @@ data class AdminUiState(
     val sancionesError: String? = null,
     val aplicandoSancion: Boolean = false,
     val levantandoSancion: Boolean = false,
+
+    // --- Puntos y penalidades del usuario seleccionado (HU40) ---
+    val resumenSancionesCargando: Boolean = false,
+    val resumenSanciones: ResumenSancionesUsuarioDto? = null,
+    val resumenSancionesError: String? = null,
+
+    // --- Código verificador de administrador ---
+    val codigoCargando: Boolean = false,
+    val codigoAdmin: CodigoAdminDto? = null,
+    val codigoError: String? = null,
+    val actualizandoCodigo: Boolean = false,
 
     // --- Reportes de incidencias admin (HU37) ---
     val reportesCargando: Boolean = false,
@@ -461,6 +475,120 @@ class AdminViewModel : ViewModel() {
                 _uiState.update {
                     it.copy(sancionesCargando = false, sancionesError = errorMsg)
                 }
+            }
+        }
+    }
+
+    /**
+     * `GET /admin/usuarios/{uuid}/sanciones/resumen`: puntos vigentes y
+     * penalidades. Si el backend aún no lo expone, queda en error reintentable.
+     */
+    fun cargarResumenSanciones(token: String, usuarioUuid: String) {
+        if (usuarioUuid.isBlank()) return
+
+        val bearerToken = if (token.startsWith("Bearer ")) token else "Bearer $token"
+
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update {
+                it.copy(
+                    resumenSancionesCargando = true,
+                    resumenSanciones = null,
+                    resumenSancionesError = null
+                )
+            }
+            try {
+                val response = RetrofitClient.apiService.resumenSancionesUsuario(
+                    token = bearerToken,
+                    usuarioUuid = usuarioUuid
+                )
+                if (response.isSuccessful) {
+                    _uiState.update {
+                        it.copy(
+                            resumenSancionesCargando = false,
+                            resumenSanciones = response.body()?.response
+                        )
+                    }
+                } else {
+                    val errorMsg = ApiErrorMapper.fromResponse(response, ApiErrorContext.ADMIN)
+                    _uiState.update {
+                        it.copy(resumenSancionesCargando = false, resumenSancionesError = errorMsg)
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e("ADMIN_VM", "Error al cargar puntos y penalidades del usuario", e)
+                val errorMsg = ApiErrorMapper.fromThrowable(e, ApiErrorContext.ADMIN)
+                _uiState.update {
+                    it.copy(resumenSancionesCargando = false, resumenSancionesError = errorMsg)
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Código verificador de administrador
+    // ---------------------------------------------------------------------
+
+    /** `GET /admin/codigo`: consulta el código verificador actual. */
+    fun cargarCodigoAdmin(token: String) {
+        val bearerToken = if (token.startsWith("Bearer ")) token else "Bearer $token"
+
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update {
+                it.copy(codigoCargando = true, codigoAdmin = null, codigoError = null)
+            }
+            try {
+                val response = RetrofitClient.apiService.obtenerCodigoAdmin(token = bearerToken)
+                if (response.isSuccessful) {
+                    _uiState.update {
+                        it.copy(codigoCargando = false, codigoAdmin = response.body()?.response)
+                    }
+                } else {
+                    val errorMsg = ApiErrorMapper.fromResponse(response, ApiErrorContext.ADMIN)
+                    _uiState.update {
+                        it.copy(codigoCargando = false, codigoError = errorMsg)
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e("ADMIN_VM", "Error al consultar el código de administrador", e)
+                val errorMsg = ApiErrorMapper.fromThrowable(e, ApiErrorContext.ADMIN)
+                _uiState.update { it.copy(codigoCargando = false, codigoError = errorMsg) }
+            }
+        }
+    }
+
+    /** `PATCH /admin/codigo`: actualiza el código verificador. */
+    fun actualizarCodigoAdmin(
+        token: String,
+        codigo: String,
+        onExito: () -> Unit
+    ) {
+        val bearerToken = if (token.startsWith("Bearer ")) token else "Bearer $token"
+
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(actualizandoCodigo = true) }
+            try {
+                val response = RetrofitClient.apiService.actualizarCodigoAdmin(
+                    token = bearerToken,
+                    request = CodigoAdminReqDto(codigo = codigo)
+                )
+                if (response.isSuccessful) {
+                    _uiState.update {
+                        it.copy(codigoAdmin = response.body()?.response)
+                    }
+                    _snackbarEvent.emit(
+                        response.body()?.message ?: "Código actualizado exitosamente"
+                    )
+                    withContext(Dispatchers.Main) { onExito() }
+                } else {
+                    _snackbarEvent.emit(
+                        ApiErrorMapper.fromResponse(response, ApiErrorContext.ADMIN)
+                    )
+                }
+            } catch (e: Exception) {
+                Log.e("ADMIN_VM", "Error al actualizar el código de administrador", e)
+                _snackbarEvent.emit(ApiErrorMapper.fromThrowable(e, ApiErrorContext.ADMIN))
+            } finally {
+                _uiState.update { it.copy(actualizandoCodigo = false) }
             }
         }
     }

@@ -184,7 +184,7 @@ fun AdminCatalogosScreen(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "+ Nuevo ${tipo.nombreEntidad}",
+                        text = "Nuevo ${tipo.nombreEntidad}",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.White

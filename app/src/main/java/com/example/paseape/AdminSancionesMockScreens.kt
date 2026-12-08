@@ -1,6 +1,5 @@
 package com.example.paseape
 
-import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -29,6 +28,7 @@ import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material3.Button
@@ -45,7 +45,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -54,7 +53,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -70,6 +68,7 @@ enum class AdminSeccionNav {
     CLIENTES,
     PASEADORES,
     CATALOGOS,
+    CODIGO,
     PERFIL
 }
 
@@ -81,7 +80,7 @@ data class AdminSancionesTarget(
 )
 
 /** Formatea una fecha ISO (ya en hora Lima desde el backend) para mostrarla. */
-private fun formatearFechaLima(iso: String?): String {
+internal fun formatearFechaLima(iso: String?): String {
     if (iso.isNullOrBlank()) return "—"
     val fecha = iso.substringBefore("T").replace('-', '/')
     val hora = iso.substringAfter("T", "").take(5)
@@ -99,7 +98,7 @@ private fun tipoSancionTexto(sancion: UsuarioSancionDto): String {
 }
 
 /**
- * OVERLAY_ADM_NavDrawer_Reportes (Mock / Navegación lateral):
+ * OVERLAY_ADM_NavDrawer_Reportes (Navegación lateral):
  * Menú hamburguesa lateral del Panel de Administrador.
  */
 @Composable
@@ -196,6 +195,14 @@ fun AdminNavDrawerOverlay(
                         subtitulo = "Distritos, razas y más",
                         selected = seccionActiva == AdminSeccionNav.CATALOGOS,
                         onClick = { onSelectSeccion(AdminSeccionNav.CATALOGOS) }
+                    )
+
+                    DrawerItemAdmin(
+                        icon = Icons.Default.Lock,
+                        titulo = "Código Verificador",
+                        subtitulo = "Código de administrador",
+                        selected = seccionActiva == AdminSeccionNav.CODIGO,
+                        onClick = { onSelectSeccion(AdminSeccionNav.CODIGO) }
                     )
 
                     DrawerItemAdmin(
@@ -306,20 +313,12 @@ private fun DrawerItemAdmin(
     }
 }
 
-private data class PenalidadAdminMock(
-    val id: Int,
-    val descripcion: String,
-    val puntos: Int,
-    val expira: String
-)
-
 /**
  * SCR_S4_06_Admin_UsuarioSanciones:
  * Vista administrativa de puntos, penalidades y sanciones de un cliente o paseador.
  *
- * Las sanciones (historial, aplicar y levantar) usan los endpoints reales de
- * HU40. Los puntos y las penalidades siguen en mock porque no existe un
- * endpoint admin para consultarlos de otro usuario.
+ * Sanciones (historial, aplicar y levantar) usan los endpoints reales de HU40.
+ * Los puntos y las penalidades vienen de `GET /admin/usuarios/{uuid}/sanciones/resumen`.
  */
 @Composable
 fun AdminUsuarioSancionesScreen(
@@ -328,6 +327,7 @@ fun AdminUsuarioSancionesScreen(
     uiState: AdminUiState,
     onBackClick: () -> Unit,
     onReintentarCargarSanciones: () -> Unit,
+    onReintentarResumenSanciones: () -> Unit,
     onAplicarSancion: (
         tipoSancion: String,
         duracionHoras: Int?,
@@ -340,17 +340,9 @@ fun AdminUsuarioSancionesScreen(
         onExito: () -> Unit
     ) -> Unit
 ) {
-    val context = LocalContext.current
-    // Mock: no hay endpoint admin para consultar puntos de otro usuario.
-    var puntosAcumulados by remember(nombreUsuario) { mutableIntStateOf(5) }
-    var penalidades by remember(nombreUsuario) {
-        mutableStateOf(
-            listOf(
-                PenalidadAdminMock(1, "Ausencia en paseo confirmado", 3, "Expira 27/12"),
-                PenalidadAdminMock(2, "Cancelación tardía de servicio", 2, "Expira 25/12")
-            )
-        )
-    }
+    val resumen = uiState.resumenSanciones
+    val puntosAcumulados = resumen?.puntosVigentes
+    val penalidades = resumen?.penalidadesVigentes.orEmpty()
 
     val sanciones = uiState.sanciones
     val sancionActiva = sanciones.firstOrNull { it.activa == true }
@@ -403,7 +395,7 @@ fun AdminUsuarioSancionesScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 1. PUNTOS ACUMULADOS
+            // 1. PUNTOS VIGENTES (GET /admin/usuarios/{uuid}/sanciones/resumen)
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
@@ -411,46 +403,81 @@ fun AdminUsuarioSancionesScreen(
                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "$puntosAcumulados pts acumulados",
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = PrimaryOrange
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (haySancionActiva) Color(0xFFFEF2F2) else Color(0xFFECFDF5)
+                    when {
+                        uiState.resumenSancionesCargando -> Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = if (haySancionActiva) "SUSPENDIDO" else "ACTIVO",
+                                text = "Cargando puntos…",
+                                fontSize = 14.sp,
+                                color = Color(0xFF64748B)
+                            )
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                color = PrimaryOrange,
+                                strokeWidth = 2.dp
+                            )
+                        }
+
+                        uiState.resumenSancionesError != null -> Column {
+                            Text(
+                                text = "No se pudieron cargar los puntos.",
+                                fontSize = 13.sp,
+                                color = Color(0xFFDC2626)
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            OutlinedButton(
+                                onClick = onReintentarResumenSanciones,
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text(
+                                    text = "Reintentar",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = PrimaryDark
+                                )
+                            }
+                        }
+
+                        else -> {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "${puntosAcumulados ?: 0} pts acumulados",
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = PrimaryOrange
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (haySancionActiva) Color(0xFFFEF2F2) else Color(0xFFECFDF5)
+                                ) {
+                                    Text(
+                                        text = if (haySancionActiva) "SUSPENDIDO" else "ACTIVO",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (haySancionActiva) Color(0xFFDC2626) else Color(0xFF15803D),
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Escalamiento: 4–6 pts (24h) · 7–9 pts (7 días) · ≥10 pts (30 días + revisión)",
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (haySancionActiva) Color(0xFFDC2626) else Color(0xFF15803D),
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                color = Color(0xFF64748B)
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Escalamiento: 4–6 pts (24h) · 7–9 pts (7 días) · ≥10 pts (30 días + revisión)",
-                        fontSize = 11.sp,
-                        color = Color(0xFF64748B)
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Puntos de demostración · sin endpoint admin.",
-                        fontSize = 10.sp,
-                        color = Color(0xFF94A3B8)
-                    )
                 }
             }
 
-            // 2. PENALIDADES RECIENTES (mock: sin endpoint admin)
+            // 2. PENALIDADES VIGENTES (GET /admin/usuarios/{uuid}/sanciones/resumen)
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
@@ -461,66 +488,67 @@ fun AdminUsuarioSancionesScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Penalidades recientes",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = PrimaryDark
+                    Text(
+                        text = "Penalidades vigentes",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = PrimaryDark
+                    )
+                    when {
+                        uiState.resumenSancionesCargando -> Text(
+                            text = "Cargando penalidades…",
+                            fontSize = 12.sp,
+                            color = Color(0xFF64748B)
                         )
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = Color(0xFFF1F5F9)
-                        ) {
-                            Text(
-                                text = "DEMO",
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF64748B),
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-                    if (penalidades.isEmpty()) {
-                        Text(
+
+                        uiState.resumenSancionesError != null -> Text(
+                            text = "No se pudieron cargar las penalidades.",
+                            fontSize = 12.sp,
+                            color = Color(0xFFDC2626)
+                        )
+
+                        penalidades.isEmpty() -> Text(
                             text = "Sin penalidades vigentes.",
                             fontSize = 12.sp,
                             color = Color(0xFF64748B)
                         )
-                    } else {
-                        penalidades.forEach { pen ->
+
+                        else -> penalidades.forEach { pen ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.Top
                             ) {
-                                Text(
-                                    text = "${pen.descripcion} (+${pen.puntos} pts) · ${pen.expira}",
-                                    fontSize = 12.sp,
-                                    color = Color(0xFF334155),
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = Color(0xFFF1F5F9),
-                                    modifier = Modifier.clickable {
-                                        penalidades = penalidades.filterNot { it.id == pen.id }
-                                        puntosAcumulados = (puntosAcumulados - pen.puntos).coerceAtLeast(0)
-                                        Toast.makeText(context, "Penalidad anulada (mock).", Toast.LENGTH_SHORT).show()
-                                    }
-                                ) {
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Anular",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = PrimaryDark,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        text = pen.descripcionPenalidad?.takeIf { it.isNotBlank() }
+                                            ?: pen.codigoPenalidad
+                                            ?: "Penalidad",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFF334155)
                                     )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = "+${pen.puntosAplicados ?: 0} pts",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = PrimaryOrange
+                                    )
+                                    pen.fechaExpiracionPuntos?.takeIf { it.isNotBlank() }?.let { fin ->
+                                        Text(
+                                            text = "Expira: ${formatearFechaLima(fin)} (Lima)",
+                                            fontSize = 11.sp,
+                                            color = Color(0xFF94A3B8)
+                                        )
+                                    }
+                                    pen.codigoReserva?.takeIf { it.isNotBlank() }?.let { reserva ->
+                                        Text(
+                                            text = "Reserva: $reserva",
+                                            fontSize = 11.sp,
+                                            color = Color(0xFF94A3B8)
+                                        )
+                                    }
                                 }
                             }
                         }

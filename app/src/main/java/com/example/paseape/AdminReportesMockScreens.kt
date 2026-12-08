@@ -81,14 +81,6 @@ private fun estadoReporteDe(estadoId: Int?): EstadoReporteMock =
     EstadoReporteMock.values().firstOrNull { it.idBackend == estadoId }
         ?: EstadoReporteMock.PENDIENTE
 
-/** Formatea una fecha ISO (ya en hora Lima desde el backend) para mostrarla. */
-private fun formatearFechaLima(iso: String?): String {
-    if (iso.isNullOrBlank()) return "—"
-    val fecha = iso.substringBefore("T").replace('-', '/')
-    val hora = iso.substringAfter("T", "").take(5)
-    return if (hora.isEmpty()) fecha else "$fecha $hora"
-}
-
 /**
  * SCR_S4_04_Admin_BandejaReportes:
  * Bandeja de incidencias y reclamos con filtros por estado (HU37).

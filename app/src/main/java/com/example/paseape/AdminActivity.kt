@@ -117,6 +117,7 @@ fun AdminScreen(
         if (nueva == AdminSeccionNav.PASEADORES) viewModel.selectTab(0)
         if (nueva == AdminSeccionNav.CLIENTES) viewModel.selectTab(1)
         if (nueva == AdminSeccionNav.CATALOGOS) viewModel.cargarCatalogo(authToken)
+        if (nueva == AdminSeccionNav.CODIGO) viewModel.cargarCodigoAdmin(authToken)
         if (nueva == AdminSeccionNav.REPORTES) {
             reportesFiltro = null
             viewModel.cargarReportes(authToken)
@@ -127,10 +128,13 @@ fun AdminScreen(
         viewModel.cargarDatos(authToken)
     }
 
-    // Historial de sanciones del usuario seleccionado (HU40).
+    // Historial de sanciones y puntos del usuario seleccionado (HU40).
     val sancionesUuid = usuarioSancionesTarget?.usuarioUuid
     LaunchedEffect(sancionesUuid) {
-        sancionesUuid?.let { uuid -> viewModel.cargarSanciones(authToken, uuid) }
+        sancionesUuid?.let { uuid ->
+            viewModel.cargarSanciones(authToken, uuid)
+            viewModel.cargarResumenSanciones(authToken, uuid)
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -164,6 +168,9 @@ fun AdminScreen(
                     onBackClick = { usuarioSancionesTarget = null },
                     onReintentarCargarSanciones = {
                         viewModel.cargarSanciones(authToken, target.usuarioUuid)
+                    },
+                    onReintentarResumenSanciones = {
+                        viewModel.cargarResumenSanciones(authToken, target.usuarioUuid)
                     },
                     onAplicarSancion = { tipo, horas, motivo, onExito ->
                         viewModel.aplicarSancion(
@@ -267,6 +274,24 @@ fun AdminScreen(
                     },
                     onCargarTiposMascota = {
                         viewModel.cargarTiposMascotaParaRaza(authToken)
+                    }
+                )
+            }
+
+            seccionActual == AdminSeccionNav.CODIGO -> {
+                AdminCodigoScreen(
+                    uiState = uiState,
+                    onBackClick = {
+                        seccionActual = if (uiState.selectedTab == 0) AdminSeccionNav.PASEADORES else AdminSeccionNav.CLIENTES
+                    },
+                    onMenuClick = { drawerAbierto = true },
+                    onReintentar = { viewModel.cargarCodigoAdmin(authToken) },
+                    onActualizarCodigo = { nuevoCodigo, onExito ->
+                        viewModel.actualizarCodigoAdmin(
+                            token = authToken,
+                            codigo = nuevoCodigo,
+                            onExito = onExito
+                        )
                     }
                 )
             }

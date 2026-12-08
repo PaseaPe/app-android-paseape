@@ -56,6 +56,9 @@ import com.example.paseape.data.model.SolicitudPaseoResDto
 import com.example.paseape.data.model.UbicacionEnVivoResDto
 import com.example.paseape.data.model.CalificacionResDto
 import com.example.paseape.data.model.UsuarioSancionDto
+import com.example.paseape.data.model.ResumenSancionesUsuarioDto
+import com.example.paseape.data.model.CodigoAdminDto
+import com.example.paseape.data.model.CodigoAdminReqDto
 import com.example.paseape.data.model.RegistrarSancionReqDto
 import com.example.paseape.data.model.LevantarSancionReqDto
 import com.example.paseape.data.model.CatalogoItemDto
@@ -283,6 +286,31 @@ interface ApiService {
         @Path("sancion_uuid") sancionUuid: String,
         @Body request: LevantarSancionReqDto
     ): Response<ResponseDto<UsuarioSancionDto>>
+
+    /**
+     * Puntos vigentes y penalidades de un usuario (HU40). Pendiente de que el
+     * backend lo exponga: la app ya queda cableada para usarlo en cuanto exista.
+     */
+    @GET("admin/usuarios/{usuario_uuid}/sanciones/resumen")
+    suspend fun resumenSancionesUsuario(
+        @Header("Authorization") token: String,
+        @Path("usuario_uuid") usuarioUuid: String
+    ): Response<ResponseDto<ResumenSancionesUsuarioDto>>
+
+    // --- Código verificador de administrador ---
+
+    /** Consulta el código verificador actual. */
+    @GET("admin/codigo")
+    suspend fun obtenerCodigoAdmin(
+        @Header("Authorization") token: String
+    ): Response<ResponseDto<CodigoAdminDto>>
+
+    /** Actualiza el código verificador (6–100 caracteres). */
+    @PATCH("admin/codigo")
+    suspend fun actualizarCodigoAdmin(
+        @Header("Authorization") token: String,
+        @Body request: CodigoAdminReqDto
+    ): Response<ResponseDto<CodigoAdminDto>>
 
     // --- Catálogos maestros (HU41–HU44) ---
 
