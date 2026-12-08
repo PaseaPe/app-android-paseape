@@ -68,7 +68,7 @@ enum class AdminSeccionNav {
     CLIENTES,
     PASEADORES,
     CATALOGOS,
-    CODIGO,
+    CODIGO_ADMIN,
     PERFIL
 }
 
@@ -199,10 +199,10 @@ fun AdminNavDrawerOverlay(
 
                     DrawerItemAdmin(
                         icon = Icons.Default.Lock,
-                        titulo = "Código Verificador",
-                        subtitulo = "Código de administrador",
-                        selected = seccionActiva == AdminSeccionNav.CODIGO,
-                        onClick = { onSelectSeccion(AdminSeccionNav.CODIGO) }
+                        titulo = "Código de acceso",
+                        subtitulo = "Registro de administradores",
+                        selected = seccionActiva == AdminSeccionNav.CODIGO_ADMIN,
+                        onClick = { onSelectSeccion(AdminSeccionNav.CODIGO_ADMIN) }
                     )
 
                     DrawerItemAdmin(

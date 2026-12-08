@@ -117,7 +117,7 @@ fun AdminScreen(
         if (nueva == AdminSeccionNav.PASEADORES) viewModel.selectTab(0)
         if (nueva == AdminSeccionNav.CLIENTES) viewModel.selectTab(1)
         if (nueva == AdminSeccionNav.CATALOGOS) viewModel.cargarCatalogo(authToken)
-        if (nueva == AdminSeccionNav.CODIGO) viewModel.cargarCodigoAdmin(authToken)
+        if (nueva == AdminSeccionNav.CODIGO_ADMIN) viewModel.cargarCodigoAdmin(authToken)
         if (nueva == AdminSeccionNav.REPORTES) {
             reportesFiltro = null
             viewModel.cargarReportes(authToken)
@@ -278,20 +278,16 @@ fun AdminScreen(
                 )
             }
 
-            seccionActual == AdminSeccionNav.CODIGO -> {
+            seccionActual == AdminSeccionNav.CODIGO_ADMIN -> {
                 AdminCodigoScreen(
                     uiState = uiState,
                     onBackClick = {
                         seccionActual = if (uiState.selectedTab == 0) AdminSeccionNav.PASEADORES else AdminSeccionNav.CLIENTES
                     },
                     onMenuClick = { drawerAbierto = true },
-                    onReintentar = { viewModel.cargarCodigoAdmin(authToken) },
+                    onRecargar = { viewModel.cargarCodigoAdmin(authToken) },
                     onActualizarCodigo = { nuevoCodigo, onExito ->
-                        viewModel.actualizarCodigoAdmin(
-                            token = authToken,
-                            codigo = nuevoCodigo,
-                            onExito = onExito
-                        )
+                        viewModel.actualizarCodigoAdmin(authToken, nuevoCodigo, onExito)
                     }
                 )
             }

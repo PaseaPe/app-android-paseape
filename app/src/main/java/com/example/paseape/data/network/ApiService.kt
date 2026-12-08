@@ -57,8 +57,6 @@ import com.example.paseape.data.model.UbicacionEnVivoResDto
 import com.example.paseape.data.model.CalificacionResDto
 import com.example.paseape.data.model.UsuarioSancionDto
 import com.example.paseape.data.model.ResumenSancionesUsuarioDto
-import com.example.paseape.data.model.CodigoAdminDto
-import com.example.paseape.data.model.CodigoAdminReqDto
 import com.example.paseape.data.model.RegistrarSancionReqDto
 import com.example.paseape.data.model.LevantarSancionReqDto
 import com.example.paseape.data.model.CatalogoItemDto
@@ -71,6 +69,11 @@ import com.example.paseape.data.model.ReporteDetalleResDto
 import com.example.paseape.data.model.GestionarReporteReqDto
 import com.example.paseape.data.model.ReporteResumenResDto
 import com.example.paseape.data.model.SolicitudReportableResDto
+import com.example.paseape.data.model.AdministradorResDto
+import com.example.paseape.data.model.CodigoAdminReqDto
+import com.example.paseape.data.model.CodigoAdminResDto
+import com.example.paseape.data.model.CrearAdministradorReqDto
+import com.example.paseape.data.model.ValidarCodigoAdminResDto
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
 import retrofit2.Response
@@ -296,21 +299,6 @@ interface ApiService {
         @Header("Authorization") token: String,
         @Path("usuario_uuid") usuarioUuid: String
     ): Response<ResponseDto<ResumenSancionesUsuarioDto>>
-
-    // --- Código verificador de administrador ---
-
-    /** Consulta el código verificador actual. */
-    @GET("admin/codigo")
-    suspend fun obtenerCodigoAdmin(
-        @Header("Authorization") token: String
-    ): Response<ResponseDto<CodigoAdminDto>>
-
-    /** Actualiza el código verificador (6–100 caracteres). */
-    @PATCH("admin/codigo")
-    suspend fun actualizarCodigoAdmin(
-        @Header("Authorization") token: String,
-        @Body request: CodigoAdminReqDto
-    ): Response<ResponseDto<CodigoAdminDto>>
 
     // --- Catálogos maestros (HU41–HU44) ---
 
@@ -666,5 +654,28 @@ interface ApiService {
         @Path("uuid") uuid: String,
         @Body request: GestionarReporteReqDto
     ): Response<ResponseDto<ReporteDetalleResDto>>
+
+    // --- SPRINT 4: CÓDIGO DE ACCESO Y REGISTRO DE ADMINISTRADORES ---
+
+    @POST("admin/codigo/validar")
+    suspend fun validarCodigoAdmin(
+        @Body request: CodigoAdminReqDto
+    ): Response<ResponseDto<ValidarCodigoAdminResDto>>
+
+    @GET("admin/codigo")
+    suspend fun obtenerCodigoAdmin(
+        @Header("Authorization") token: String
+    ): Response<ResponseDto<CodigoAdminResDto>>
+
+    @PATCH("admin/codigo")
+    suspend fun actualizarCodigoAdmin(
+        @Header("Authorization") token: String,
+        @Body request: CodigoAdminReqDto
+    ): Response<ResponseDto<CodigoAdminResDto>>
+
+    @POST("admin/administradores")
+    suspend fun crearAdministrador(
+        @Body request: CrearAdministradorReqDto
+    ): Response<ResponseDto<AdministradorResDto>>
 
 }

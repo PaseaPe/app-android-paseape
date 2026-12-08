@@ -1,6 +1,13 @@
 package com.example.paseape
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,11 +21,13 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -39,36 +48,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import com.example.paseape.ui.theme.BackgroundOffWhite
 import com.example.paseape.ui.theme.PrimaryDark
 import com.example.paseape.ui.theme.PrimaryOrange
 
-/** Longitud mínima del código verificador (igual que `Constant.MIN_LONGITUD_CODIGO_ADMIN`). */
-private const val MIN_LONGITUD_CODIGO = 6
-
-/** Longitud máxima del código verificador (igual que `Constant.MAX_LONGITUD_CODIGO_ADMIN`). */
-private const val MAX_LONGITUD_CODIGO = 100
-
-/**
- * SCR_S4_07_Admin_CodigoVerificador:
- * Pantalla "Código Verificador" del menú lateral. Muestra el código actual
- * (`GET /admin/codigo`) y permite actualizarlo (`PATCH /admin/codigo`).
- */
 @Composable
 fun AdminCodigoScreen(
     uiState: AdminUiState,
     onBackClick: () -> Unit,
     onMenuClick: () -> Unit,
-    onReintentar: () -> Unit,
+    onRecargar: () -> Unit,
     onActualizarCodigo: (nuevoCodigo: String, onExito: () -> Unit) -> Unit
 ) {
-    var modalAbierto by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    var nuevoCodigo by remember { mutableStateOf("") }
+    var errorInput by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
         topBar = {
@@ -89,15 +88,22 @@ fun AdminCodigoScreen(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Código Verificador",
+                            text = "Código de Administrador",
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
                             color = PrimaryDark
                         )
                         Text(
-                            text = "Código general de administrador",
+                            text = "Llave para registrar nuevos administradores",
                             fontSize = 12.sp,
                             color = Color(0xFF64748B)
+                        )
+                    }
+                    IconButton(onClick = onRecargar) {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = "Actualizar",
+                            tint = PrimaryDark
                         )
                     }
                     IconButton(onClick = onMenuClick) {
@@ -121,77 +127,110 @@ fun AdminCodigoScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // 1. CÓDIGO ACTUAL
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = Color.White),
                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    when {
-                        uiState.codigoCargando -> CircularProgressIndicator(color = PrimaryOrange)
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.Lock,
+                            contentDescription = null,
+                            tint = PrimaryOrange,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Código general activo",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = PrimaryDark
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Comparte este código con quien necesite registrarse como administrador. No es obligatorio cambiarlo.",
+                        fontSize = 12.sp,
+                        color = Color(0xFF64748B),
+                        lineHeight = 17.sp
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
 
-                        uiState.codigoError != null -> Column(
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
+                    when {
+                        uiState.codigoAdminCargando && uiState.codigoAdmin == null -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 16.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(color = PrimaryOrange)
+                            }
+                        }
+
+                        uiState.codigoAdminError != null && uiState.codigoAdmin == null -> {
                             Text(
-                                text = uiState.codigoError.orEmpty(),
+                                text = uiState.codigoAdminError,
                                 fontSize = 13.sp,
                                 color = Color(0xFFDC2626)
                             )
-                            Spacer(modifier = Modifier.height(12.dp))
-                            OutlinedButton(
-                                onClick = onReintentar,
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Text(
-                                    text = "Reintentar",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = PrimaryDark
-                                )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            OutlinedButton(onClick = onRecargar) {
+                                Text("Reintentar")
                             }
                         }
 
                         else -> {
-                            Text(
-                                text = "Código actual",
-                                fontSize = 12.sp,
-                                color = Color(0xFF64748B)
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = Color(0xFFFFF7ED)
+                            val codigoActual = uiState.codigoAdmin?.codigo.orEmpty()
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(Color(0xFFFFF7ED), RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = uiState.codigoAdmin?.codigo?.takeIf { it.isNotBlank() }
-                                        ?: "Sin código registrado",
-                                    fontSize = 26.sp,
+                                    text = codigoActual.ifBlank { "—" },
+                                    fontSize = 18.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     fontFamily = FontFamily.Monospace,
                                     color = PrimaryDark,
-                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)
+                                    modifier = Modifier.weight(1f)
                                 )
+                                IconButton(
+                                    onClick = {
+                                        if (codigoActual.isNotBlank()) {
+                                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                            clipboard.setPrimaryClip(ClipData.newPlainText("Código Admin", codigoActual))
+                                            Toast.makeText(context, "Código copiado", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.ContentCopy,
+                                        contentDescription = "Copiar código",
+                                        tint = PrimaryOrange
+                                    )
+                                }
                             }
-                            uiState.codigoAdmin?.actualizadoEl?.takeIf { it.isNotBlank() }?.let { fecha ->
-                                Spacer(modifier = Modifier.height(10.dp))
+
+                            val meta = buildList {
+                                uiState.codigoAdmin?.actualizadoPor?.takeIf { it.isNotBlank() }?.let {
+                                    add("Actualizado por: $it")
+                                }
+                                uiState.codigoAdmin?.actualizadoEl?.take(16)?.replace("T", " ")?.let {
+                                    add(it)
+                                }
+                            }.joinToString(" · ")
+                            if (meta.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(8.dp))
                                 Text(
-                                    text = "Actualizado: ${formatearFechaLima(fecha)} (Lima)",
-                                    fontSize = 12.sp,
-                                    color = Color(0xFF64748B)
-                                )
-                            }
-                            uiState.codigoAdmin?.actualizadoPor?.takeIf { it.isNotBlank() }?.let { autor ->
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = "Por: $autor",
-                                    fontSize = 12.sp,
+                                    text = meta,
+                                    fontSize = 11.sp,
                                     color = Color(0xFF94A3B8)
                                 )
                             }
@@ -200,141 +239,94 @@ fun AdminCodigoScreen(
                 }
             }
 
-            Button(
-                onClick = { modalAbierto = true },
-                enabled = !uiState.codigoCargando && uiState.codigoError == null,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = PrimaryOrange)
+            // 2. ACTUALIZAR CÓDIGO (OPCIONAL)
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
             ) {
-                Text(
-                    text = "Actualizar código",
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp
-                )
-            }
-        }
-    }
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "Cambiar código (opcional)",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = PrimaryDark
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Si deseas rotar el código por seguridad, ingresa uno nuevo.",
+                        fontSize = 12.sp,
+                        color = Color(0xFF64748B)
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
 
-    if (modalAbierto) {
-        ActualizarCodigoModal(
-            codigoActual = uiState.codigoAdmin?.codigo.orEmpty(),
-            isEnviando = uiState.actualizandoCodigo,
-            onDismiss = { if (!uiState.actualizandoCodigo) modalAbierto = false },
-            onConfirmar = { nuevoCodigo ->
-                onActualizarCodigo(nuevoCodigo) { modalAbierto = false }
-            }
-        )
-    }
-}
+                    OutlinedTextField(
+                        value = nuevoCodigo,
+                        onValueChange = {
+                            nuevoCodigo = it
+                            errorInput = null
+                        },
+                        enabled = !uiState.codigoAdminGuardando,
+                        singleLine = true,
+                        label = { Text("Nuevo código de administrador") },
+                        placeholder = { Text("Ej. PASEAPE-ADM-2026") },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    )
 
-/**
- * MODAL_S4_ActualizarCodigo.
- * Valida como `AdminCodigoValidator`: 6–100 caracteres.
- */
-@Composable
-private fun ActualizarCodigoModal(
-    codigoActual: String,
-    isEnviando: Boolean = false,
-    onDismiss: () -> Unit,
-    onConfirmar: (nuevoCodigo: String) -> Unit
-) {
-    var codigo by remember(codigoActual) { mutableStateOf(codigoActual) }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
-
-    Dialog(onDismissRequest = { if (!isEnviando) onDismiss() }) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(22.dp),
-            color = Color.White
-        ) {
-            Column(modifier = Modifier.padding(20.dp)) {
-                Text(
-                    text = "Actualizar Código Verificador",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = PrimaryDark
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Se usará en el registro de nuevos administradores.",
-                    fontSize = 12.sp,
-                    color = Color(0xFF64748B)
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = codigo,
-                    onValueChange = {
-                        codigo = it
-                        errorMsg = null
-                    },
-                    label = { Text("Nuevo código *", fontSize = 12.sp) },
-                    placeholder = { Text("Mínimo $MIN_LONGITUD_CODIGO caracteres", fontSize = 12.sp) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Entre $MIN_LONGITUD_CODIGO y $MAX_LONGITUD_CODIGO caracteres.",
-                    fontSize = 11.sp,
-                    color = Color(0xFF94A3B8)
-                )
-
-                errorMsg?.let { msg ->
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(text = msg, fontSize = 12.sp, color = Color(0xFFDC2626))
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = { if (!isEnviando) onDismiss() },
-                        enabled = !isEnviando,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(46.dp),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Text("Cancelar", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = PrimaryDark)
+                    errorInput?.let { err ->
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(text = err, fontSize = 12.sp, color = Color(0xFFDC2626))
                     }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
                     Button(
                         onClick = {
-                            val limpio = codigo.trim()
-                            when {
-                                limpio.length < MIN_LONGITUD_CODIGO ->
-                                    errorMsg = "El código debe tener al menos $MIN_LONGITUD_CODIGO caracteres."
-
-                                limpio.length > MAX_LONGITUD_CODIGO ->
-                                    errorMsg = "El código no debe superar los $MAX_LONGITUD_CODIGO caracteres."
-
-                                else -> onConfirmar(limpio)
+                            val limpio = nuevoCodigo.trim()
+                            if (limpio.length < 4) {
+                                errorInput = "Ingresa un código válido (mínimo 4 caracteres)."
+                            } else {
+                                onActualizarCodigo(limpio) {
+                                    nuevoCodigo = ""
+                                }
                             }
                         },
-                        enabled = !isEnviando,
+                        enabled = !uiState.codigoAdminGuardando,
                         modifier = Modifier
-                            .weight(1f)
+                            .fillMaxWidth()
                             .height(46.dp),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = PrimaryOrange)
                     ) {
-                        if (isEnviando) {
+                        if (uiState.codigoAdminGuardando) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
                                 color = Color.White,
-                                strokeWidth = 2.dp
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Guardando…", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text("Actualizando...", color = Color.White, fontWeight = FontWeight.Bold)
                         } else {
-                            Text("Guardar", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text("Actualizar código", color = Color.White, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
+            }
+
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = Color(0xFFF8FAFC),
+                border = BorderStroke(1.dp, Color(0xFFE2E8F0))
+            ) {
+                Text(
+                    text = "Quien se registre como administrador desde el Login deberá ingresar este código activo.",
+                    fontSize = 12.sp,
+                    color = Color(0xFF475569),
+                    modifier = Modifier.padding(12.dp)
+                )
             }
         }
     }
