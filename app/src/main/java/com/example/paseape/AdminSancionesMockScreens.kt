@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material3.Button
@@ -70,6 +71,7 @@ enum class AdminSeccionNav {
     CLIENTES,
     PASEADORES,
     CATALOGOS,
+    CODIGO_ADMIN,
     PERFIL
 }
 
@@ -196,6 +198,14 @@ fun AdminNavDrawerOverlay(
                         subtitulo = "Distritos, razas y más",
                         selected = seccionActiva == AdminSeccionNav.CATALOGOS,
                         onClick = { onSelectSeccion(AdminSeccionNav.CATALOGOS) }
+                    )
+
+                    DrawerItemAdmin(
+                        icon = Icons.Default.Lock,
+                        titulo = "Código de acceso",
+                        subtitulo = "Registro de administradores",
+                        selected = seccionActiva == AdminSeccionNav.CODIGO_ADMIN,
+                        onClick = { onSelectSeccion(AdminSeccionNav.CODIGO_ADMIN) }
                     )
 
                     DrawerItemAdmin(

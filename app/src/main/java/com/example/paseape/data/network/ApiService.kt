@@ -68,6 +68,11 @@ import com.example.paseape.data.model.ReporteDetalleResDto
 import com.example.paseape.data.model.GestionarReporteReqDto
 import com.example.paseape.data.model.ReporteResumenResDto
 import com.example.paseape.data.model.SolicitudReportableResDto
+import com.example.paseape.data.model.AdministradorResDto
+import com.example.paseape.data.model.CodigoAdminReqDto
+import com.example.paseape.data.model.CodigoAdminResDto
+import com.example.paseape.data.model.CrearAdministradorReqDto
+import com.example.paseape.data.model.ValidarCodigoAdminResDto
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
 import retrofit2.Response
@@ -638,5 +643,28 @@ interface ApiService {
         @Path("uuid") uuid: String,
         @Body request: GestionarReporteReqDto
     ): Response<ResponseDto<ReporteDetalleResDto>>
+
+    // --- SPRINT 4: CÓDIGO DE ACCESO Y REGISTRO DE ADMINISTRADORES ---
+
+    @POST("admin/codigo/validar")
+    suspend fun validarCodigoAdmin(
+        @Body request: CodigoAdminReqDto
+    ): Response<ResponseDto<ValidarCodigoAdminResDto>>
+
+    @GET("admin/codigo")
+    suspend fun obtenerCodigoAdmin(
+        @Header("Authorization") token: String
+    ): Response<ResponseDto<CodigoAdminResDto>>
+
+    @PATCH("admin/codigo")
+    suspend fun actualizarCodigoAdmin(
+        @Header("Authorization") token: String,
+        @Body request: CodigoAdminReqDto
+    ): Response<ResponseDto<CodigoAdminResDto>>
+
+    @POST("admin/administradores")
+    suspend fun crearAdministrador(
+        @Body request: CrearAdministradorReqDto
+    ): Response<ResponseDto<AdministradorResDto>>
 
 }
