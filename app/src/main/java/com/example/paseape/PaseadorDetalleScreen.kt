@@ -11,10 +11,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -47,6 +49,7 @@ fun PaseadorDetalleScreen(
     onBackClick: () -> Unit,
     onRetry: () -> Unit,
     onObtenerUrlDescarga: (String, (String) -> Unit) -> Unit = { _, _ -> },
+    onVerResenasClick: () -> Unit = {},
     onReservarClick: () -> Unit = {}
 ) {
     Scaffold(
@@ -188,7 +191,8 @@ fun PaseadorDetalleScreen(
                         detalle = uiState.detalle,
                         disponibilidad = uiState.disponibilidad,
                         isDocumentLoading = isDocumentLoading,
-                        onObtenerUrlDescarga = onObtenerUrlDescarga
+                        onObtenerUrlDescarga = onObtenerUrlDescarga,
+                        onVerResenasClick = onVerResenasClick
                     )
                 }
             }
@@ -201,7 +205,8 @@ fun PaseadorDetalleContent(
     detalle: UsuarioPaseadorDetalleDto,
     disponibilidad: DisponibilidadPaseadorDto? = null,
     isDocumentLoading: Boolean = false,
-    onObtenerUrlDescarga: (String, (String) -> Unit) -> Unit = { _, _ -> }
+    onObtenerUrlDescarga: (String, (String) -> Unit) -> Unit = { _, _ -> },
+    onVerResenasClick: () -> Unit = {}
 ) {
     val paseador = detalle.paseador
     val scrollState = rememberScrollState()
@@ -550,6 +555,71 @@ fun PaseadorDetalleContent(
                     fontSize = 13.sp,
                     color = Color(0xFF475569),
                     lineHeight = 18.sp
+                )
+            }
+        }
+
+        // ==========================================
+        // 5. ACCESO A RESEÑAS Y OPINIONES PÚBLICAS
+        // ==========================================
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onVerResenasClick),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFFFFF7ED)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Star,
+                            contentDescription = null,
+                            tint = Color(0xFFF97316),
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    Column {
+                        Text(
+                            text = "Reseñas y opiniones",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF1E293B)
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        val calificacionResenas = paseador?.calificacionPromedio ?: 0.0
+                        Text(
+                            text = "Calificación promedio: ${String.format(Locale.US, "%.1f", calificacionResenas)} ★ · Ver reseñas",
+                            fontSize = 12.sp,
+                            color = Color(0xFF64748B)
+                        )
+                    }
+                }
+
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = "Ver reseñas",
+                    tint = Color(0xFFF97316),
+                    modifier = Modifier.size(24.dp)
                 )
             }
         }

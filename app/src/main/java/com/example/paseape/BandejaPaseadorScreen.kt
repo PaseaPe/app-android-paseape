@@ -491,95 +491,16 @@ fun BandejaPaseadorScreen(
     }
 
     solicitudCancelar?.let { solicitud ->
-        CancelarPaseoDialog(
-            solicitud = solicitud,
+        CancelarServicioModal(
             onDismiss = { solicitudCancelar = null },
-            onConfirmar = { motivo ->
-                solicitud.uuid?.let { viewModel.cancelarPaseo(it, motivo) }
+            onConfirmar = { motivoCancelacionId, comentario ->
+                solicitud.uuid?.let {
+                    viewModel.cancelarPaseo(it, comentario, motivoCancelacionId)
+                }
                 solicitudCancelar = null
             }
         )
     }
-}
-
-/**
- * Diálogo para cancelar un paseo ya aceptado. El motivo es obligatorio y el
- * backend exige al menos [MIN_MOTIVO_CANCELACION] caracteres. El estado del
- * texto vive dentro del diálogo y se reinicia por solicitud, de modo que el
- * contador siempre arranca en 0 al abrirlo.
- */
-@Composable
-private fun CancelarPaseoDialog(
-    solicitud: SolicitudPaseoResDto,
-    onDismiss: () -> Unit,
-    onConfirmar: (String) -> Unit
-) {
-    var motivo by remember(solicitud.uuid) { mutableStateOf("") }
-    val motivoValido = motivo.trim().length >= MIN_MOTIVO_CANCELACION
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                text = "Cancelar paseo",
-                fontWeight = FontWeight.Bold,
-                color = PrimaryDark
-            )
-        },
-        text = {
-            Column {
-                Text(
-                    text = "El cliente será notificado de la cancelación. " +
-                        "Indica el motivo (mínimo $MIN_MOTIVO_CANCELACION caracteres).",
-                    fontSize = 14.sp,
-                    color = TextoGris
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = motivo,
-                    onValueChange = { nuevo ->
-                        if (nuevo.length <= MAX_MOTIVO_RECHAZO) {
-                            motivo = nuevo
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Motivo de la cancelación") },
-                    minLines = 2,
-                    maxLines = 4,
-                    supportingText = {
-                        Text(
-                            text = "${motivo.length} / $MAX_MOTIVO_RECHAZO caracteres",
-                            fontSize = 11.sp,
-                            color = TextoGris
-                        )
-                    },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = PrimaryOrange,
-                        focusedLabelColor = PrimaryOrange,
-                        cursorColor = PrimaryOrange
-                    )
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onConfirmar(motivo) },
-                enabled = motivoValido,
-                colors = ButtonDefaults.textButtonColors(
-                    contentColor = RojoEliminar
-                )
-            ) {
-                Text("Cancelar paseo", fontWeight = FontWeight.Bold)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Volver", color = PrimaryDark)
-            }
-        },
-        containerColor = Color.White,
-        shape = RoundedCornerShape(20.dp)
-    )
 }
 
 @Composable
@@ -1315,6 +1236,3 @@ private fun formatearMonto(monto: Double?): String? {
 }
 
 private const val MAX_MOTIVO_RECHAZO = 500
-
-/** El backend exige un motivo de al menos 10 caracteres para cancelar. */
-private const val MIN_MOTIVO_CANCELACION = 10

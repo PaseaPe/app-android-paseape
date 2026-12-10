@@ -139,7 +139,7 @@ fun SolicitudDetallePaseadorScreen(
     onAceptar: () -> Unit,
     onRechazar: (String) -> Unit,
     onIniciar: () -> Unit,
-    onCancelar: (String) -> Unit,
+    onCancelar: (motivoCancelacionId: Int, comentario: String) -> Unit,
     onTomar: () -> Unit,
     onDescartar: () -> Unit,
     onAbrirMapa: (String) -> Unit
@@ -264,16 +264,11 @@ fun SolicitudDetallePaseadorScreen(
     }
 
     if (mostrarCancelar) {
-        MotivoDialog(
-            titulo = "Cancelar paseo",
-            descripcion = "Indica el motivo de la cancelación (mínimo $MOTIVO_CANCELACION_MINIMO caracteres). Se notificará al cliente.",
-            textoConfirmar = "Cancelar paseo",
-            colorConfirmar = RojoDetalle,
-            requiereMinimo = true,
+        CancelarServicioModal(
             onDismiss = { mostrarCancelar = false },
-            onConfirmar = { motivo ->
+            onConfirmar = { motivoCancelacionId, comentario ->
                 mostrarCancelar = false
-                onCancelar(motivo)
+                onCancelar(motivoCancelacionId, comentario)
             }
         )
     }

@@ -10,11 +10,23 @@ import com.example.paseape.data.model.DigitalDocumentDto
 import com.example.paseape.data.model.EstadoVerificacionPaseador
 import com.example.paseape.data.model.PaseadorAdminDto
 import com.example.paseape.data.model.UsuarioEstado
+import com.example.paseape.data.model.UsuarioSancionDto
+import com.example.paseape.data.model.ResumenSancionesUsuarioDto
+import com.example.paseape.data.model.RegistrarSancionReqDto
+import com.example.paseape.data.model.LevantarSancionReqDto
+import com.example.paseape.data.model.CatalogoItemDto
+import com.example.paseape.data.model.CatalogoReqDto
+import com.example.paseape.data.model.CatalogoTipo
+import com.example.paseape.data.model.CodigoAdminReqDto
+import com.example.paseape.data.model.CodigoAdminResDto
+import com.example.paseape.data.model.GestionarReporteReqDto
+import com.example.paseape.data.model.ReporteResumenResDto
 import com.example.paseape.data.model.soloDocumentosAdjuntos
 import com.example.paseape.data.network.ApiErrorContext
 import com.example.paseape.data.network.ApiErrorMapper
 import com.example.paseape.data.network.RetrofitClient
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,7 +56,42 @@ data class AdminUiState(
      */
     val antecedentesPorUsuario: Map<String, Boolean> = emptyMap(),
     val cargandoAntecedentes: Boolean = false,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+
+    // --- Sanciones del usuario seleccionado (HU40) ---
+    val sancionesCargando: Boolean = false,
+    val sanciones: List<UsuarioSancionDto> = emptyList(),
+    val sancionesError: String? = null,
+    val aplicandoSancion: Boolean = false,
+    val levantandoSancion: Boolean = false,
+
+    // --- Puntos y penalidades del usuario seleccionado (HU40) ---
+    val resumenSancionesCargando: Boolean = false,
+    val resumenSanciones: ResumenSancionesUsuarioDto? = null,
+    val resumenSancionesError: String? = null,
+
+    // --- Reportes de incidencias admin (HU37) ---
+    val reportesCargando: Boolean = false,
+    val reportes: List<ReporteResumenResDto> = emptyList(),
+    val reportesError: String? = null,
+    /** Conteo real de reportes PENDIENTE para la insignia del drawer. */
+    val reportesPendientesCount: Int = 0,
+    val gestionandoReporte: Boolean = false,
+
+    // --- Catálogos maestros (HU41–HU44) ---
+    val catalogoTipo: CatalogoTipo = CatalogoTipo.DISTRITOS,
+    val catalogoItems: List<CatalogoItemDto> = emptyList(),
+    val catalogoCargando: Boolean = false,
+    val catalogoError: String? = null,
+    val catalogoGuardando: Boolean = false,
+    /** Tipos de mascota activos, para el selector del formulario de razas. */
+    val catalogoTiposMascota: List<CatalogoItemDto> = emptyList(),
+
+    // --- Código de acceso de administradores ---
+    val codigoAdminCargando: Boolean = false,
+    val codigoAdmin: CodigoAdminResDto? = null,
+    val codigoAdminError: String? = null,
+    val codigoAdminGuardando: Boolean = false
 )
 
 class AdminViewModel : ViewModel() {
@@ -384,6 +431,534 @@ class AdminViewModel : ViewModel() {
                 val errorMsg = ApiErrorMapper.fromThrowable(e, ApiErrorContext.ADMIN)
                 _uiState.update { it.copy(isUpdating = false) }
                 _snackbarEvent.emit(errorMsg)
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Sanciones de un usuario (HU40)
+    // ---------------------------------------------------------------------
+
+    /** Carga el historial paginado de sanciones del usuario indicado. */
+    fun cargarSanciones(token: String, usuarioUuid: String) {
+        if (usuarioUuid.isBlank()) return
+
+        val bearerToken = if (token.startsWith("Bearer ")) token else "Bearer $token"
+
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update {
+                it.copy(
+                    sancionesCargando = true,
+                    sanciones = emptyList(),
+                    sancionesError = null
+                )
+            }
+            try {
+                val response = RetrofitClient.apiService.listarSancionesUsuario(
+                    token = bearerToken,
+                    usuarioUuid = usuarioUuid
+                )
+                if (response.isSuccessful) {
+                    val items = response.body()?.response?.items.orEmpty()
+                    _uiState.update {
+                        it.copy(sancionesCargando = false, sanciones = items)
+                    }
+                } else {
+                    val errorMsg = ApiErrorMapper.fromResponse(response, ApiErrorContext.ADMIN)
+                    _uiState.update {
+                        it.copy(sancionesCargando = false, sancionesError = errorMsg)
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e("ADMIN_VM", "Error al cargar sanciones del usuario", e)
+                val errorMsg = ApiErrorMapper.fromThrowable(e, ApiErrorContext.ADMIN)
+                _uiState.update {
+                    it.copy(sancionesCargando = false, sancionesError = errorMsg)
+                }
+            }
+        }
+    }
+
+    /**
+     * `GET /admin/usuarios/{uuid}/sanciones/resumen`: puntos vigentes y
+     * penalidades. Si el backend aún no lo expone, queda en error reintentable.
+     */
+    fun cargarResumenSanciones(token: String, usuarioUuid: String) {
+        if (usuarioUuid.isBlank()) return
+
+        val bearerToken = if (token.startsWith("Bearer ")) token else "Bearer $token"
+
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update {
+                it.copy(
+                    resumenSancionesCargando = true,
+                    resumenSanciones = null,
+                    resumenSancionesError = null
+                )
+            }
+            try {
+                val response = RetrofitClient.apiService.resumenSancionesUsuario(
+                    token = bearerToken,
+                    usuarioUuid = usuarioUuid
+                )
+                if (response.isSuccessful) {
+                    _uiState.update {
+                        it.copy(
+                            resumenSancionesCargando = false,
+                            resumenSanciones = response.body()?.response
+                        )
+                    }
+                } else {
+                    val errorMsg = ApiErrorMapper.fromResponse(response, ApiErrorContext.ADMIN)
+                    _uiState.update {
+                        it.copy(resumenSancionesCargando = false, resumenSancionesError = errorMsg)
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e("ADMIN_VM", "Error al cargar puntos y penalidades del usuario", e)
+                val errorMsg = ApiErrorMapper.fromThrowable(e, ApiErrorContext.ADMIN)
+                _uiState.update {
+                    it.copy(resumenSancionesCargando = false, resumenSancionesError = errorMsg)
+                }
+            }
+        }
+    }
+
+    /** `POST /admin/usuarios/{uuid}/sanciones`. Notifica el éxito por snackbar. */
+    fun aplicarSancion(
+        token: String,
+        usuarioUuid: String,
+        tipoSancion: String,
+        duracionHoras: Int?,
+        motivo: String,
+        onExito: () -> Unit
+    ) {
+        if (usuarioUuid.isBlank()) return
+
+        val bearerToken = if (token.startsWith("Bearer ")) token else "Bearer $token"
+
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(aplicandoSancion = true) }
+            try {
+                val request = RegistrarSancionReqDto(
+                    tipoSancion = tipoSancion,
+                    duracionHoras = if (tipoSancion == "TEMPORAL") duracionHoras else null,
+                    motivo = motivo
+                )
+                val response = RetrofitClient.apiService.aplicarSancionUsuario(
+                    token = bearerToken,
+                    usuarioUuid = usuarioUuid,
+                    request = request
+                )
+                if (response.isSuccessful) {
+                    _snackbarEvent.emit(
+                        response.body()?.message ?: "Sanción aplicada exitosamente"
+                    )
+                    cargarSanciones(bearerToken, usuarioUuid)
+                    withContext(Dispatchers.Main) { onExito() }
+                } else {
+                    _snackbarEvent.emit(
+                        ApiErrorMapper.fromResponse(response, ApiErrorContext.ADMIN)
+                    )
+                }
+            } catch (e: Exception) {
+                Log.e("ADMIN_VM", "Error al aplicar sanción", e)
+                _snackbarEvent.emit(ApiErrorMapper.fromThrowable(e, ApiErrorContext.ADMIN))
+            } finally {
+                _uiState.update { it.copy(aplicandoSancion = false) }
+            }
+        }
+    }
+
+    /** `PATCH /admin/sanciones/{uuid}/levantar`. */
+    fun levantarSancion(
+        token: String,
+        usuarioUuid: String,
+        sancionUuid: String,
+        motivo: String,
+        onExito: () -> Unit
+    ) {
+        if (usuarioUuid.isBlank() || sancionUuid.isBlank()) return
+
+        val bearerToken = if (token.startsWith("Bearer ")) token else "Bearer $token"
+
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(levantandoSancion = true) }
+            try {
+                val response = RetrofitClient.apiService.levantarSancionUsuario(
+                    token = bearerToken,
+                    sancionUuid = sancionUuid,
+                    request = LevantarSancionReqDto(motivoLevantamiento = motivo)
+                )
+                if (response.isSuccessful) {
+                    _snackbarEvent.emit(
+                        response.body()?.message ?: "Sanción levantada exitosamente"
+                    )
+                    cargarSanciones(bearerToken, usuarioUuid)
+                    withContext(Dispatchers.Main) { onExito() }
+                } else {
+                    _snackbarEvent.emit(
+                        ApiErrorMapper.fromResponse(response, ApiErrorContext.ADMIN)
+                    )
+                }
+            } catch (e: Exception) {
+                Log.e("ADMIN_VM", "Error al levantar sanción", e)
+                _snackbarEvent.emit(ApiErrorMapper.fromThrowable(e, ApiErrorContext.ADMIN))
+            } finally {
+                _uiState.update { it.copy(levantandoSancion = false) }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Reportes de incidencias admin (HU37)
+    // ---------------------------------------------------------------------
+
+    /**
+     * `GET /admin/reportes`. Carga la bandeja (null = todos) y en paralelo el
+     * conteo de PENDIENTE (page size 1 → totalElements) para la insignia del
+     * drawer. No se guarda el filtro en el estado: lo decide la pantalla.
+     */
+    fun cargarReportes(token: String, estadoId: Int? = null) {
+        val bearerToken = if (token.startsWith("Bearer ")) token else "Bearer $token"
+
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(reportesCargando = true, reportesError = null) }
+            try {
+                val (listaRes, pendientesRes) = coroutineScope {
+                    val lista = async {
+                        RetrofitClient.apiService.listarReportesAdmin(
+                            token = bearerToken,
+                            estadoId = estadoId,
+                            page = 0,
+                            size = 50
+                        )
+                    }
+                    val pendientes = async {
+                        RetrofitClient.apiService.listarReportesAdmin(
+                            token = bearerToken,
+                            estadoId = 1,
+                            page = 0,
+                            size = 1
+                        )
+                    }
+                    lista.await() to pendientes.await()
+                }
+
+                if (listaRes.isSuccessful) {
+                    val items = listaRes.body()?.response?.items.orEmpty()
+                    val pendientes = pendientesRes.body()?.response?.totalElements ?: 0L
+                    _uiState.update {
+                        it.copy(
+                            reportesCargando = false,
+                            reportes = items,
+                            reportesPendientesCount = pendientes.toInt()
+                        )
+                    }
+                } else {
+                    val errorMsg = ApiErrorMapper.fromResponse(listaRes, ApiErrorContext.ADMIN)
+                    _uiState.update {
+                        it.copy(reportesCargando = false, reportesError = errorMsg)
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e("ADMIN_VM", "Error al cargar bandeja de reportes", e)
+                val errorMsg = ApiErrorMapper.fromThrowable(e, ApiErrorContext.ADMIN)
+                _uiState.update {
+                    it.copy(reportesCargando = false, reportesError = errorMsg)
+                }
+            }
+        }
+    }
+
+    /**
+     * `PATCH /admin/reportes/{uuid}/gestionar`: cambia estado, registra el
+     * seguimiento y aplica la penalidad grave opcional. Notifica por snackbar
+     * y recarga la bandeja; cierra la pantalla en `onExito`.
+     */
+    fun gestionarReporte(
+        token: String,
+        reporteUuid: String,
+        estadoNuevoId: Int,
+        comentarioInterno: String,
+        resolucionResumen: String?,
+        aplicarPenalidadGrave: Boolean,
+        onExito: () -> Unit
+    ) {
+        if (reporteUuid.isBlank()) return
+
+        val bearerToken = if (token.startsWith("Bearer ")) token else "Bearer $token"
+
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(gestionandoReporte = true) }
+            try {
+                val request = GestionarReporteReqDto(
+                    estadoNuevoId = estadoNuevoId,
+                    comentarioInterno = comentarioInterno,
+                    resolucionResumen = resolucionResumen,
+                    visibleUsuario = true,
+                    aplicarPenalidadGrave = aplicarPenalidadGrave
+                )
+                val response = RetrofitClient.apiService.gestionarReporteAdmin(
+                    token = bearerToken,
+                    uuid = reporteUuid,
+                    request = request
+                )
+                if (response.isSuccessful) {
+                    _snackbarEvent.emit(
+                        response.body()?.message ?: "Reporte gestionado exitosamente"
+                    )
+                    cargarReportes(bearerToken)
+                    withContext(Dispatchers.Main) { onExito() }
+                } else {
+                    _snackbarEvent.emit(
+                        ApiErrorMapper.fromResponse(response, ApiErrorContext.ADMIN)
+                    )
+                }
+            } catch (e: Exception) {
+                Log.e("ADMIN_VM", "Error al gestionar reporte", e)
+                _snackbarEvent.emit(ApiErrorMapper.fromThrowable(e, ApiErrorContext.ADMIN))
+            } finally {
+                _uiState.update { it.copy(gestionandoReporte = false) }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Catálogos maestros (HU41–HU44)
+    // ---------------------------------------------------------------------
+
+    /** Carga el catálogo activo (o el indicado) sin filtro de estado. */
+    fun cargarCatalogo(
+        token: String,
+        tipo: CatalogoTipo = _uiState.value.catalogoTipo
+    ) {
+        val bearerToken = if (token.startsWith("Bearer ")) token else "Bearer $token"
+
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(catalogoCargando = true, catalogoError = null) }
+            try {
+                val response = RetrofitClient.apiService.listarCatalogo(
+                    token = bearerToken,
+                    recurso = tipo.recurso
+                )
+                if (response.isSuccessful) {
+                    val items = response.body()?.response.orEmpty()
+                    _uiState.update {
+                        it.copy(catalogoCargando = false, catalogoItems = items)
+                    }
+                } else {
+                    val errorMsg = ApiErrorMapper.fromResponse(response, ApiErrorContext.ADMIN)
+                    _uiState.update {
+                        it.copy(catalogoCargando = false, catalogoError = errorMsg)
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e("ADMIN_VM", "Error al cargar catálogo", e)
+                val errorMsg = ApiErrorMapper.fromThrowable(e, ApiErrorContext.ADMIN)
+                _uiState.update {
+                    it.copy(catalogoCargando = false, catalogoError = errorMsg)
+                }
+            }
+        }
+    }
+
+    /** Cambia el catálogo seleccionado (chip) y recarga su listado. */
+    fun seleccionarCatalogo(token: String, tipo: CatalogoTipo) {
+        if (tipo == _uiState.value.catalogoTipo && _uiState.value.catalogoItems.isNotEmpty()) {
+            return
+        }
+        _uiState.update { it.copy(catalogoTipo = tipo, catalogoItems = emptyList()) }
+        cargarCatalogo(token, tipo)
+    }
+
+    /** Precarga los tipos de mascota para el selector del formulario de razas. */
+    fun cargarTiposMascotaParaRaza(token: String) {
+        if (_uiState.value.catalogoTiposMascota.isNotEmpty()) return
+
+        val bearerToken = if (token.startsWith("Bearer ")) token else "Bearer $token"
+
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val response = RetrofitClient.apiService.listarCatalogo(
+                    token = bearerToken,
+                    recurso = CatalogoTipo.TIPOS_MASCOTA.recurso,
+                    estado = 1
+                )
+                if (response.isSuccessful) {
+                    val items = response.body()?.response.orEmpty()
+                    _uiState.update { it.copy(catalogoTiposMascota = items) }
+                } else {
+                    _snackbarEvent.emit(
+                        ApiErrorMapper.fromResponse(response, ApiErrorContext.ADMIN)
+                    )
+                }
+            } catch (e: Exception) {
+                Log.e("ADMIN_VM", "Error al cargar tipos de mascota", e)
+                _snackbarEvent.emit(ApiErrorMapper.fromThrowable(e, ApiErrorContext.ADMIN))
+            }
+        }
+    }
+
+    /** Crea (`uuid == null`) o actualiza un registro del catálogo activo. */
+    fun guardarCatalogo(
+        token: String,
+        tipo: CatalogoTipo,
+        uuid: String?,
+        request: CatalogoReqDto,
+        onExito: () -> Unit
+    ) {
+        val bearerToken = if (token.startsWith("Bearer ")) token else "Bearer $token"
+
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(catalogoGuardando = true) }
+            try {
+                val response = if (uuid == null) {
+                    RetrofitClient.apiService.crearCatalogo(
+                        token = bearerToken,
+                        recurso = tipo.recurso,
+                        request = request
+                    )
+                } else {
+                    RetrofitClient.apiService.actualizarCatalogo(
+                        token = bearerToken,
+                        recurso = tipo.recurso,
+                        uuid = uuid,
+                        request = request
+                    )
+                }
+                if (response.isSuccessful) {
+                    val porDefecto = if (uuid == null) {
+                        "Registro creado exitosamente"
+                    } else {
+                        "Registro actualizado exitosamente"
+                    }
+                    _snackbarEvent.emit(response.body()?.message ?: porDefecto)
+                    cargarCatalogo(bearerToken, tipo)
+                    withContext(Dispatchers.Main) { onExito() }
+                } else {
+                    _snackbarEvent.emit(
+                        ApiErrorMapper.fromResponse(response, ApiErrorContext.ADMIN)
+                    )
+                }
+            } catch (e: Exception) {
+                Log.e("ADMIN_VM", "Error al guardar registro de catálogo", e)
+                _snackbarEvent.emit(ApiErrorMapper.fromThrowable(e, ApiErrorContext.ADMIN))
+            } finally {
+                _uiState.update { it.copy(catalogoGuardando = false) }
+            }
+        }
+    }
+
+    /** Desactiva (DELETE, borrado lógico) o reactiva (PATCH activar) un registro. */
+    fun cambiarEstadoCatalogo(
+        token: String,
+        tipo: CatalogoTipo,
+        uuid: String,
+        activar: Boolean,
+        onExito: () -> Unit
+    ) {
+        val bearerToken = if (token.startsWith("Bearer ")) token else "Bearer $token"
+
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(catalogoGuardando = true) }
+            try {
+                val response = if (activar) {
+                    RetrofitClient.apiService.activarCatalogo(
+                        token = bearerToken,
+                        recurso = tipo.recurso,
+                        uuid = uuid
+                    )
+                } else {
+                    RetrofitClient.apiService.eliminarCatalogo(
+                        token = bearerToken,
+                        recurso = tipo.recurso,
+                        uuid = uuid
+                    )
+                }
+                if (response.isSuccessful) {
+                    _snackbarEvent.emit(
+                        response.body()?.message
+                            ?: if (activar) "Registro reactivado" else "Registro desactivado"
+                    )
+                    cargarCatalogo(bearerToken, tipo)
+                    withContext(Dispatchers.Main) { onExito() }
+                } else {
+                    _snackbarEvent.emit(
+                        ApiErrorMapper.fromResponse(response, ApiErrorContext.ADMIN)
+                    )
+                }
+            } catch (e: Exception) {
+                Log.e("ADMIN_VM", "Error al cambiar estado del catálogo", e)
+                _snackbarEvent.emit(ApiErrorMapper.fromThrowable(e, ApiErrorContext.ADMIN))
+            } finally {
+                _uiState.update { it.copy(catalogoGuardando = false) }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Código general de acceso de administradores
+    // ---------------------------------------------------------------------
+
+    fun cargarCodigoAdmin(token: String) {
+        val bearerToken = if (token.startsWith("Bearer ")) token else "Bearer $token"
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(codigoAdminCargando = true, codigoAdminError = null) }
+            try {
+                val response = RetrofitClient.apiService.obtenerCodigoAdmin(bearerToken)
+                if (response.isSuccessful) {
+                    _uiState.update {
+                        it.copy(
+                            codigoAdminCargando = false,
+                            codigoAdmin = response.body()?.response,
+                            codigoAdminError = null
+                        )
+                    }
+                } else {
+                    val errorMsg = ApiErrorMapper.fromResponse(response, ApiErrorContext.ADMIN)
+                    _uiState.update {
+                        it.copy(codigoAdminCargando = false, codigoAdminError = errorMsg)
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e("ADMIN_VM", "Error al obtener código de administrador", e)
+                val errorMsg = ApiErrorMapper.fromThrowable(e, ApiErrorContext.ADMIN)
+                _uiState.update {
+                    it.copy(codigoAdminCargando = false, codigoAdminError = errorMsg)
+                }
+            }
+        }
+    }
+
+    fun actualizarCodigoAdmin(token: String, nuevoCodigo: String, onExito: () -> Unit) {
+        val bearerToken = if (token.startsWith("Bearer ")) token else "Bearer $token"
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(codigoAdminGuardando = true) }
+            try {
+                val response = RetrofitClient.apiService.actualizarCodigoAdmin(
+                    token = bearerToken,
+                    request = CodigoAdminReqDto(codigo = nuevoCodigo)
+                )
+                if (response.isSuccessful) {
+                    _uiState.update {
+                        it.copy(
+                            codigoAdminGuardando = false,
+                            codigoAdmin = response.body()?.response ?: it.codigoAdmin
+                        )
+                    }
+                    _snackbarEvent.emit(
+                        response.body()?.message ?: "Código de administrador actualizado"
+                    )
+                    withContext(Dispatchers.Main) { onExito() }
+                } else {
+                    _uiState.update { it.copy(codigoAdminGuardando = false) }
+                    _snackbarEvent.emit(ApiErrorMapper.fromResponse(response, ApiErrorContext.ADMIN))
+                }
+            } catch (e: Exception) {
+                Log.e("ADMIN_VM", "Error al actualizar código de administrador", e)
+                _uiState.update { it.copy(codigoAdminGuardando = false) }
+                _snackbarEvent.emit(ApiErrorMapper.fromThrowable(e, ApiErrorContext.ADMIN))
             }
         }
     }

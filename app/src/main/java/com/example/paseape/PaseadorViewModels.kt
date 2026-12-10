@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.paseape.data.model.DistritoParamDto
 import com.example.paseape.data.model.DisponibilidadPaseadorDto
 import com.example.paseape.data.model.PaseadorDto
+import com.example.paseape.data.model.ResumenCalificacionesPaseadorResDto
 import com.example.paseape.data.model.UsuarioPaseadorDetalleDto
 import com.example.paseape.data.network.ApiErrorContext
 import com.example.paseape.data.network.ApiErrorMapper
@@ -40,6 +41,12 @@ sealed interface PaseadorDetalleUiState {
         val disponibilidad: DisponibilidadPaseadorDto? = null
     ) : PaseadorDetalleUiState
     data class Error(val message: String) : PaseadorDetalleUiState
+}
+
+sealed interface ResenasPaseadorUiState {
+    data object Loading : ResenasPaseadorUiState
+    data class Success(val resumen: ResumenCalificacionesPaseadorResDto) : ResenasPaseadorUiState
+    data class Error(val message: String) : ResenasPaseadorUiState
 }
 
 class PaseadoresViewModel : ViewModel() {
@@ -218,6 +225,9 @@ class PaseadorDetalleViewModel : ViewModel() {
     private val _isDocumentLoading = MutableStateFlow(false)
     val isDocumentLoading: StateFlow<Boolean> = _isDocumentLoading.asStateFlow()
 
+    private val _resenasUiState = MutableStateFlow<ResenasPaseadorUiState>(ResenasPaseadorUiState.Loading)
+    val resenasUiState: StateFlow<ResenasPaseadorUiState> = _resenasUiState.asStateFlow()
+
     private var ultimoAuthHeader: String = ""
 
     fun cargarDetalle(authHeader: String, usuarioUuid: String) {
@@ -321,6 +331,46 @@ class PaseadorDetalleViewModel : ViewModel() {
                 withContext(Dispatchers.Main) {
                     _isDocumentLoading.value = false
                     onError(ApiErrorMapper.fromThrowable(e, ApiErrorContext.WALKER))
+                }
+            }
+        }
+    }
+
+    fun cargarResenasPublicas(
+        authHeader: String = ultimoAuthHeader,
+        paseadorUuid: String,
+        page: Int = 0,
+        size: Int = 10
+    ) {
+        if (paseadorUuid.isBlank()) {
+            _resenasUiState.value = ResenasPaseadorUiState.Error("No se encontró el identificador del paseador.")
+            return
+        }
+        _resenasUiState.value = ResenasPaseadorUiState.Loading
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val header = if (authHeader.startsWith("Bearer ")) authHeader else "Bearer $authHeader"
+                val response = RetrofitClient.apiService.obtenerCalificacionesPaseadorPublico(
+                    token = header,
+                    paseadorUuid = paseadorUuid,
+                    page = page,
+                    size = size
+                )
+                withContext(Dispatchers.Main) {
+                    val data = response.body()?.response
+                    if (response.isSuccessful && data != null) {
+                        _resenasUiState.value = ResenasPaseadorUiState.Success(data)
+                    } else {
+                        _resenasUiState.value = ResenasPaseadorUiState.Error(
+                            ApiErrorMapper.fromResponse(response, ApiErrorContext.WALKER)
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    _resenasUiState.value = ResenasPaseadorUiState.Error(
+                        ApiErrorMapper.fromThrowable(e, ApiErrorContext.WALKER)
+                    )
                 }
             }
         }

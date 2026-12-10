@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +42,7 @@ class PaseoResumenPaseadorActivity : ComponentActivity() {
     }
 
     private var uiState by mutableStateOf(PaseoResumenUiState())
+    private var mostrarReporte by mutableStateOf(false)
     private var authHeader: String = ""
     private var solicitudUuid: String? = null
 
@@ -56,11 +58,21 @@ class PaseoResumenPaseadorActivity : ComponentActivity() {
 
         setContent {
             PaseaPETheme {
-                PaseoResumenPaseadorScreen(
-                    state = uiState,
-                    onVolver = { finish() },
-                    onReintentar = { cargarResumen() }
-                )
+                if (mostrarReporte) {
+                    BackHandler { mostrarReporte = false }
+                    ReportarIncidenciaScreen(
+                        authHeader = authHeader,
+                        solicitudInicialUuid = solicitudUuid,
+                        onBackClick = { mostrarReporte = false }
+                    )
+                } else {
+                    PaseoResumenPaseadorScreen(
+                        state = uiState,
+                        onVolver = { finish() },
+                        onReintentar = { cargarResumen() },
+                        onReportarIncidencia = { mostrarReporte = true }
+                    )
+                }
             }
         }
     }
