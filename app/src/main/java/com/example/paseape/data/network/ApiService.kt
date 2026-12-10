@@ -56,7 +56,7 @@ import com.example.paseape.data.model.SolicitudPaseoResDto
 import com.example.paseape.data.model.UbicacionEnVivoResDto
 import com.example.paseape.data.model.CalificacionResDto
 import com.example.paseape.data.model.UsuarioSancionDto
-import com.example.paseape.data.model.ResumenSancionesUsuarioDto
+import com.example.paseape.data.model.AdminUsuarioSancionesResDto
 import com.example.paseape.data.model.RegistrarSancionReqDto
 import com.example.paseape.data.model.LevantarSancionReqDto
 import com.example.paseape.data.model.CatalogoItemDto
@@ -265,14 +265,14 @@ interface ApiService {
 
     // --- Sanciones de usuarios (HU40) ---
 
-    /** Historial paginado de sanciones de un usuario. */
+    /** Historial paginado de sanciones, puntos y penalidades vigentes de un usuario. */
     @GET("admin/usuarios/{usuario_uuid}/sanciones")
     suspend fun listarSancionesUsuario(
         @Header("Authorization") token: String,
         @Path("usuario_uuid") usuarioUuid: String,
         @Query("page") page: Int = 0,
         @Query("size") size: Int = 50
-    ): Response<ResponseDto<PageResponseDto<UsuarioSancionDto>>>
+    ): Response<ResponseDto<AdminUsuarioSancionesResDto>>
 
     /** Aplica una sanción manual (TEMPORAL o PERMANENTE). */
     @POST("admin/usuarios/{usuario_uuid}/sanciones")
@@ -289,16 +289,6 @@ interface ApiService {
         @Path("sancion_uuid") sancionUuid: String,
         @Body request: LevantarSancionReqDto
     ): Response<ResponseDto<UsuarioSancionDto>>
-
-    /**
-     * Puntos vigentes y penalidades de un usuario (HU40). Pendiente de que el
-     * backend lo exponga: la app ya queda cableada para usarlo en cuanto exista.
-     */
-    @GET("admin/usuarios/{usuario_uuid}/sanciones/resumen")
-    suspend fun resumenSancionesUsuario(
-        @Header("Authorization") token: String,
-        @Path("usuario_uuid") usuarioUuid: String
-    ): Response<ResponseDto<ResumenSancionesUsuarioDto>>
 
     // --- Catálogos maestros (HU41–HU44) ---
 
