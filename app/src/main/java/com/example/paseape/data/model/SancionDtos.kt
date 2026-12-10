@@ -23,14 +23,29 @@ data class UsuarioSancionDto(
 )
 
 /**
- * Puntos vigentes y penalidades de un usuario consultado por el admin
- * (`GET /admin/usuarios/{uuid}/sanciones/resumen`). Las fechas llegan ya en
- * hora de Lima.
+ * Respuesta unificada de sanciones, puntos vigentes y penalidades vigentes de un usuario
+ * (`GET /admin/usuarios/{uuid}/sanciones`). Las fechas llegan ya en hora de Lima.
  */
-data class ResumenSancionesUsuarioDto(
+data class AdminUsuarioSancionesResDto(
     @SerializedName("usuario_uuid") val usuarioUuid: String? = null,
+    @SerializedName("estado_cuenta") val estadoCuenta: String? = null,
     @SerializedName("puntos_vigentes") val puntosVigentes: Int? = 0,
-    @SerializedName("penalidades_vigentes") val penalidadesVigentes: List<UsuarioPenalidadResDto> = emptyList()
+    @SerializedName("umbral_suspension24h") val umbralSuspension24h: Int? = 4,
+    @SerializedName("umbral_suspension7d") val umbralSuspension7d: Int? = 7,
+    @SerializedName("umbral_suspension30d") val umbralSuspension30d: Int? = 10,
+    @SerializedName("tiene_sancion_activa") val tieneSancionActiva: Boolean? = false,
+    @SerializedName("sancion_activa") val sancionActiva: UsuarioSancionDto? = null,
+    @SerializedName("penalidades_vigentes") val penalidadesVigentes: List<UsuarioPenalidadResDto>? = emptyList(),
+    @SerializedName("mensaje_estado") val mensajeEstado: String? = null,
+    @SerializedName("items") val items: List<UsuarioSancionDto>? = emptyList(),
+    @SerializedName("page") val page: Int? = 0,
+    @SerializedName("size") val size: Int? = 10,
+    @SerializedName("total_elements") val totalElements: Long? = 0L,
+    @SerializedName("total_pages") val totalPages: Int? = 0,
+    @SerializedName("is_first") val isFirst: Boolean? = true,
+    @SerializedName("is_last") val isLast: Boolean? = true,
+    @SerializedName("has_next") val hasNext: Boolean? = false,
+    @SerializedName("has_previous") val hasPrevious: Boolean? = false
 )
 
 /** Cuerpo de `POST /admin/usuarios/{uuid}/sanciones` (HU40). */

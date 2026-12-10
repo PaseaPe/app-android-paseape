@@ -133,7 +133,6 @@ fun AdminScreen(
     LaunchedEffect(sancionesUuid) {
         sancionesUuid?.let { uuid ->
             viewModel.cargarSanciones(authToken, uuid)
-            viewModel.cargarResumenSanciones(authToken, uuid)
         }
     }
 
@@ -168,9 +167,6 @@ fun AdminScreen(
                     onBackClick = { usuarioSancionesTarget = null },
                     onReintentarCargarSanciones = {
                         viewModel.cargarSanciones(authToken, target.usuarioUuid)
-                    },
-                    onReintentarResumenSanciones = {
-                        viewModel.cargarResumenSanciones(authToken, target.usuarioUuid)
                     },
                     onAplicarSancion = { tipo, horas, motivo, onExito ->
                         viewModel.aplicarSancion(
