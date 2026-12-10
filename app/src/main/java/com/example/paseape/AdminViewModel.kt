@@ -9,9 +9,9 @@ import com.example.paseape.data.model.ClienteAdminDto
 import com.example.paseape.data.model.DigitalDocumentDto
 import com.example.paseape.data.model.EstadoVerificacionPaseador
 import com.example.paseape.data.model.PaseadorAdminDto
+import com.example.paseape.data.model.AdminUsuarioSancionesResDto
 import com.example.paseape.data.model.UsuarioEstado
 import com.example.paseape.data.model.UsuarioSancionDto
-import com.example.paseape.data.model.ResumenSancionesUsuarioDto
 import com.example.paseape.data.model.RegistrarSancionReqDto
 import com.example.paseape.data.model.LevantarSancionReqDto
 import com.example.paseape.data.model.CatalogoItemDto
@@ -58,17 +58,13 @@ data class AdminUiState(
     val cargandoAntecedentes: Boolean = false,
     val errorMessage: String? = null,
 
-    // --- Sanciones del usuario seleccionado (HU40) ---
+    // --- Sanciones, puntos y penalidades del usuario seleccionado (HU40) ---
     val sancionesCargando: Boolean = false,
     val sanciones: List<UsuarioSancionDto> = emptyList(),
+    val sancionesDetalle: AdminUsuarioSancionesResDto? = null,
     val sancionesError: String? = null,
     val aplicandoSancion: Boolean = false,
     val levantandoSancion: Boolean = false,
-
-    // --- Puntos y penalidades del usuario seleccionado (HU40) ---
-    val resumenSancionesCargando: Boolean = false,
-    val resumenSanciones: ResumenSancionesUsuarioDto? = null,
-    val resumenSancionesError: String? = null,
 
     // --- Reportes de incidencias admin (HU37) ---
     val reportesCargando: Boolean = false,
@@ -439,7 +435,7 @@ class AdminViewModel : ViewModel() {
     // Sanciones de un usuario (HU40)
     // ---------------------------------------------------------------------
 
-    /** Carga el historial paginado de sanciones del usuario indicado. */
+    /** Carga el historial paginado de sanciones, puntos y penalidades vigentes del usuario indicado. */
     fun cargarSanciones(token: String, usuarioUuid: String) {
         if (usuarioUuid.isBlank()) return
 
@@ -450,6 +446,7 @@ class AdminViewModel : ViewModel() {
                 it.copy(
                     sancionesCargando = true,
                     sanciones = emptyList(),
+                    sancionesDetalle = null,
                     sancionesError = null
                 )
             }
@@ -459,9 +456,14 @@ class AdminViewModel : ViewModel() {
                     usuarioUuid = usuarioUuid
                 )
                 if (response.isSuccessful) {
-                    val items = response.body()?.response?.items.orEmpty()
+                    val detalle = response.body()?.response
+                    val items = detalle?.items.orEmpty()
                     _uiState.update {
-                        it.copy(sancionesCargando = false, sanciones = items)
+                        it.copy(
+                            sancionesCargando = false,
+                            sanciones = items,
+                            sancionesDetalle = detalle
+                        )
                     }
                 } else {
                     val errorMsg = ApiErrorMapper.fromResponse(response, ApiErrorContext.ADMIN)
@@ -474,51 +476,6 @@ class AdminViewModel : ViewModel() {
                 val errorMsg = ApiErrorMapper.fromThrowable(e, ApiErrorContext.ADMIN)
                 _uiState.update {
                     it.copy(sancionesCargando = false, sancionesError = errorMsg)
-                }
-            }
-        }
-    }
-
-    /**
-     * `GET /admin/usuarios/{uuid}/sanciones/resumen`: puntos vigentes y
-     * penalidades. Si el backend aún no lo expone, queda en error reintentable.
-     */
-    fun cargarResumenSanciones(token: String, usuarioUuid: String) {
-        if (usuarioUuid.isBlank()) return
-
-        val bearerToken = if (token.startsWith("Bearer ")) token else "Bearer $token"
-
-        viewModelScope.launch(Dispatchers.IO) {
-            _uiState.update {
-                it.copy(
-                    resumenSancionesCargando = true,
-                    resumenSanciones = null,
-                    resumenSancionesError = null
-                )
-            }
-            try {
-                val response = RetrofitClient.apiService.resumenSancionesUsuario(
-                    token = bearerToken,
-                    usuarioUuid = usuarioUuid
-                )
-                if (response.isSuccessful) {
-                    _uiState.update {
-                        it.copy(
-                            resumenSancionesCargando = false,
-                            resumenSanciones = response.body()?.response
-                        )
-                    }
-                } else {
-                    val errorMsg = ApiErrorMapper.fromResponse(response, ApiErrorContext.ADMIN)
-                    _uiState.update {
-                        it.copy(resumenSancionesCargando = false, resumenSancionesError = errorMsg)
-                    }
-                }
-            } catch (e: Exception) {
-                Log.e("ADMIN_VM", "Error al cargar puntos y penalidades del usuario", e)
-                val errorMsg = ApiErrorMapper.fromThrowable(e, ApiErrorContext.ADMIN)
-                _uiState.update {
-                    it.copy(resumenSancionesCargando = false, resumenSancionesError = errorMsg)
                 }
             }
         }

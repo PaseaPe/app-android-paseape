@@ -317,8 +317,8 @@ private fun DrawerItemAdmin(
  * SCR_S4_06_Admin_UsuarioSanciones:
  * Vista administrativa de puntos, penalidades y sanciones de un cliente o paseador.
  *
- * Sanciones (historial, aplicar y levantar) usan los endpoints reales de HU40.
- * Los puntos y las penalidades vienen de `GET /admin/usuarios/{uuid}/sanciones/resumen`.
+ * Sanciones (historial, puntos vigentes, penalidades vigentes, aplicar y levantar)
+ * usan los endpoints reales de HU40 (`GET /admin/usuarios/{uuid}/sanciones`).
  */
 @Composable
 fun AdminUsuarioSancionesScreen(
@@ -327,7 +327,6 @@ fun AdminUsuarioSancionesScreen(
     uiState: AdminUiState,
     onBackClick: () -> Unit,
     onReintentarCargarSanciones: () -> Unit,
-    onReintentarResumenSanciones: () -> Unit,
     onAplicarSancion: (
         tipoSancion: String,
         duracionHoras: Int?,
@@ -340,13 +339,21 @@ fun AdminUsuarioSancionesScreen(
         onExito: () -> Unit
     ) -> Unit
 ) {
-    val resumen = uiState.resumenSanciones
-    val puntosAcumulados = resumen?.puntosVigentes
-    val penalidades = resumen?.penalidadesVigentes.orEmpty()
+    val detalle = uiState.sancionesDetalle
+    val puntosAcumulados = detalle?.puntosVigentes ?: 0
+    val penalidades = detalle?.penalidadesVigentes.orEmpty()
 
     val sanciones = uiState.sanciones
-    val sancionActiva = sanciones.firstOrNull { it.activa == true }
-    val haySancionActiva = sancionActiva != null
+    val sancionActiva = detalle?.sancionActiva ?: sanciones.firstOrNull { it.activa == true }
+    val haySancionActiva = detalle?.tieneSancionActiva == true || sancionActiva != null
+    val estadoCuenta = detalle?.estadoCuenta?.takeIf { it.isNotBlank() }
+        ?: if (haySancionActiva) "SUSPENDIDO" else "ACTIVO"
+    val cuentaRestringida = haySancionActiva ||
+        estadoCuenta.equals("SUSPENDIDO", ignoreCase = true) ||
+        estadoCuenta.equals("BLOQUEADO", ignoreCase = true)
+    val u24 = detalle?.umbralSuspension24h ?: 4
+    val u7d = detalle?.umbralSuspension7d ?: 7
+    val u30d = detalle?.umbralSuspension30d ?: 10
 
     var mostrarModalAplicar by remember { mutableStateOf(false) }
     var mostrarModalLevantar by remember { mutableStateOf(false) }
@@ -395,7 +402,7 @@ fun AdminUsuarioSancionesScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 1. PUNTOS VIGENTES (GET /admin/usuarios/{uuid}/sanciones/resumen)
+            // 1. PUNTOS VIGENTES (GET /admin/usuarios/{uuid}/sanciones)
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
@@ -404,7 +411,7 @@ fun AdminUsuarioSancionesScreen(
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     when {
-                        uiState.resumenSancionesCargando -> Row(
+                        uiState.sancionesCargando -> Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
@@ -421,7 +428,7 @@ fun AdminUsuarioSancionesScreen(
                             )
                         }
 
-                        uiState.resumenSancionesError != null -> Column {
+                        uiState.sancionesError != null -> Column {
                             Text(
                                 text = "No se pudieron cargar los puntos.",
                                 fontSize = 13.sp,
@@ -429,7 +436,7 @@ fun AdminUsuarioSancionesScreen(
                             )
                             Spacer(modifier = Modifier.height(8.dp))
                             OutlinedButton(
-                                onClick = onReintentarResumenSanciones,
+                                onClick = onReintentarCargarSanciones,
                                 shape = RoundedCornerShape(12.dp)
                             ) {
                                 Text(
@@ -448,27 +455,27 @@ fun AdminUsuarioSancionesScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "${puntosAcumulados ?: 0} pts acumulados",
+                                    text = "$puntosAcumulados pts acumulados",
                                     fontSize = 20.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = PrimaryOrange
                                 )
                                 Surface(
                                     shape = RoundedCornerShape(10.dp),
-                                    color = if (haySancionActiva) Color(0xFFFEF2F2) else Color(0xFFECFDF5)
+                                    color = if (cuentaRestringida) Color(0xFFFEF2F2) else Color(0xFFECFDF5)
                                 ) {
                                     Text(
-                                        text = if (haySancionActiva) "SUSPENDIDO" else "ACTIVO",
+                                        text = estadoCuenta,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (haySancionActiva) Color(0xFFDC2626) else Color(0xFF15803D),
+                                        color = if (cuentaRestringida) Color(0xFFDC2626) else Color(0xFF15803D),
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                     )
                                 }
                             }
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "Escalamiento: 4–6 pts (24h) · 7–9 pts (7 días) · ≥10 pts (30 días + revisión)",
+                                text = "Escalamiento: $u24–${u7d - 1} pts (24h) · $u7d–${u30d - 1} pts (7 días) · ≥$u30d pts (30 días + revisión)",
                                 fontSize = 11.sp,
                                 color = Color(0xFF64748B)
                             )
@@ -477,7 +484,7 @@ fun AdminUsuarioSancionesScreen(
                 }
             }
 
-            // 2. PENALIDADES VIGENTES (GET /admin/usuarios/{uuid}/sanciones/resumen)
+            // 2. PENALIDADES VIGENTES (GET /admin/usuarios/{uuid}/sanciones)
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
@@ -495,13 +502,13 @@ fun AdminUsuarioSancionesScreen(
                         color = PrimaryDark
                     )
                     when {
-                        uiState.resumenSancionesCargando -> Text(
+                        uiState.sancionesCargando -> Text(
                             text = "Cargando penalidades…",
                             fontSize = 12.sp,
                             color = Color(0xFF64748B)
                         )
 
-                        uiState.resumenSancionesError != null -> Text(
+                        uiState.sancionesError != null -> Text(
                             text = "No se pudieron cargar las penalidades.",
                             fontSize = 12.sp,
                             color = Color(0xFFDC2626)
