@@ -1,11 +1,14 @@
 package com.example.paseape.data.repository
 
 import android.content.Context
+import com.example.paseape.data.model.CalificacionResDto
 import com.example.paseape.data.model.CancelarSolicitudReqDto
 import com.example.paseape.data.model.CrearSolicitudInmediataReqDto
 import com.example.paseape.data.model.CrearSolicitudProgramadaReqDto
 import com.example.paseape.data.model.PageResponseDto
 import com.example.paseape.data.model.PaseoResDto
+import com.example.paseape.data.model.RegistrarCalificacionReqDto
+import com.example.paseape.data.model.ResumenCalificacionesPaseadorResDto
 import com.example.paseape.data.model.SolicitudPaseoRecorridoResDto
 import com.example.paseape.data.model.SolicitudPaseoResDto
 import com.example.paseape.data.model.UbicacionEnVivoResDto
@@ -163,11 +166,15 @@ class PaseosRepository {
     suspend fun cancelarSolicitudCliente(
         token: String,
         solicitudUuid: String,
-        motivo: String? = null
+        motivo: String? = null,
+        motivoCancelacionId: Int? = null
     ): Result<SolicitudPaseoResDto> {
         return try {
             val authHeader = if (token.startsWith("Bearer ")) token else "Bearer $token"
-            val req = CancelarSolicitudReqDto(motivo = motivo?.trim()?.ifBlank { null })
+            val req = CancelarSolicitudReqDto(
+                motivoCancelacionId = motivoCancelacionId,
+                motivo = motivo?.trim()?.ifBlank { null }
+            )
             val response = apiService.cancelarSolicitudCliente(authHeader, solicitudUuid, req)
             val body = response.body()
 
@@ -250,6 +257,69 @@ class PaseosRepository {
             }
         } catch (e: Exception) {
             Result.failure(e)
+        }
+    }
+
+    /**
+     * Registra calificación (1..5) y opinión opcional de un paseo finalizado (Sprint 4 - HU32/HU33).
+     */
+    suspend fun registrarCalificacion(
+        token: String,
+        solicitudUuid: String,
+        puntuacion: Int,
+        comentario: String?
+    ): Result<CalificacionResDto> {
+        return try {
+            val authHeader = if (token.startsWith("Bearer ")) token else "Bearer $token"
+            val comentarioLimpio = comentario?.trim()?.takeIf { it.isNotBlank() }
+            val response = apiService.registrarCalificacion(
+                token = authHeader,
+                solicitudUuid = solicitudUuid,
+                body = RegistrarCalificacionReqDto(
+                    puntuacion = puntuacion,
+                    comentario = comentarioLimpio
+                )
+            )
+            val body = response.body()
+            if (response.isSuccessful && body?.response != null) {
+                Result.success(body.response)
+            } else {
+                Result.failure(
+                    Exception(ApiErrorMapper.fromResponse(response, ApiErrorContext.WALK))
+                )
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception(ApiErrorMapper.fromThrowable(e, ApiErrorContext.WALK)))
+        }
+    }
+
+    /**
+     * Consulta promedio y opiniones públicas de un paseador (Sprint 4 - HU34).
+     */
+    suspend fun obtenerCalificacionesPaseadorPublico(
+        token: String,
+        paseadorUuid: String,
+        page: Int = 0,
+        size: Int = 10
+    ): Result<ResumenCalificacionesPaseadorResDto> {
+        return try {
+            val authHeader = if (token.startsWith("Bearer ")) token else "Bearer $token"
+            val response = apiService.obtenerCalificacionesPaseadorPublico(
+                token = authHeader,
+                paseadorUuid = paseadorUuid,
+                page = page,
+                size = size
+            )
+            val body = response.body()
+            if (response.isSuccessful && body?.response != null) {
+                Result.success(body.response)
+            } else {
+                Result.failure(
+                    Exception(ApiErrorMapper.fromResponse(response, ApiErrorContext.WALKER))
+                )
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception(ApiErrorMapper.fromThrowable(e, ApiErrorContext.WALKER)))
         }
     }
 }

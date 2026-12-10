@@ -565,11 +565,12 @@ class BandejaPaseadorViewModel : ViewModel() {
 
     /**
      * Cancela un paseo programado ya aceptado y todavía no iniciado:
-     * PATCH /cancelar (ACEPTADA -> CANCELADA). El backend exige un motivo de
-     * al menos 10 caracteres y notifica al cliente. Se quita de Mis paseos de
-     * forma optimista y se revierte si la escritura falla.
+     * PATCH /cancelar (ACEPTADA -> CANCELADA). Envía el `motivo_cancelacion_id`
+     * del catálogo y un comentario de al menos 10 caracteres; el backend
+     * notifica al cliente y evalúa la penalidad según el motivo elegido. Se
+     * quita de Mis paseos de forma optimista y se revierte si falla.
      */
-    fun cancelarPaseo(uuid: String, motivo: String) {
+    fun cancelarPaseo(uuid: String, motivo: String, motivoCancelacionId: Int) {
         val original = successActual()?.tabs?.get(TabPaseos.MIS_PASEOS)
             ?.items?.firstOrNull { it.uuid == uuid } ?: return
         if (original.estadoId != ESTADO_ACEPTADA) return
@@ -585,7 +586,10 @@ class BandejaPaseadorViewModel : ViewModel() {
                 RetrofitClient.apiService.cancelarPaseoPaseador(
                     token = header,
                     uuid = uuid,
-                    request = CancelarSolicitudReqDto(motivo = motivoLimpio)
+                    request = CancelarSolicitudReqDto(
+                        motivoCancelacionId = motivoCancelacionId,
+                        motivo = motivoLimpio
+                    )
                 )
             }
             desmarcarAccion(uuid)
@@ -599,7 +603,9 @@ class BandejaPaseadorViewModel : ViewModel() {
 
                 is ResultadoApi.Error -> {
                     removido?.let(::restaurarLocal)
-                    emitirError(resultado.mensaje) { cancelarPaseo(uuid, motivo) }
+                    emitirError(resultado.mensaje) {
+                        cancelarPaseo(uuid, motivo, motivoCancelacionId)
+                    }
                 }
             }
         }

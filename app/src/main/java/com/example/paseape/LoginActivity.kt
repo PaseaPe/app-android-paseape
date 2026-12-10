@@ -35,8 +35,10 @@ import androidx.credentials.GetCredentialRequest
 import androidx.credentials.GetCredentialResponse
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
+import com.example.paseape.data.model.EstadoSancionesCuentaResDto
 import com.example.paseape.data.model.GoogleAuthReq
 import com.example.paseape.data.model.LoginRequest
+import com.example.paseape.data.model.UsuarioSancionResDto
 import com.example.paseape.data.network.ApiErrorContext
 import com.example.paseape.data.network.ApiErrorMapper
 import com.example.paseape.data.network.RetrofitClient
@@ -105,6 +107,19 @@ fun LoginContent(
     var passwordInput by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(false) }
+    var suspensionLoginData by remember { mutableStateOf<EstadoSancionesCuentaResDto?>(null) }
+
+    if (suspensionLoginData != null) {
+        CuentaSuspendidaScreen(
+            data = suspensionLoginData,
+            onCerrarSesionClick = {
+                context.getSharedPreferences("paseape_prefs", Context.MODE_PRIVATE).edit().clear().apply()
+                context.getSharedPreferences("PaseaPePrefs", Context.MODE_PRIVATE).edit().clear().apply()
+                suspensionLoginData = null
+            }
+        )
+        return
+    }
 
     fun guardarSesionLocal(tokenJwt: String, userUuid: String, userRole: Int) {
         val roleString = when (userRole) {
@@ -173,8 +188,22 @@ fun LoginContent(
                     val userUuid = apiResponse.effectiveUuid.orEmpty()
                     val roleFromResponse = apiResponse.effectiveRole?.uppercase()
                     val userTypeId = apiResponse.effectiveUserTypeId
+                    val authData = apiResponse.response
 
-                    if (tokenJwt.isNotEmpty()) {
+                    if (authData?.suspendido == true) {
+                        isLoading = false
+                        suspensionLoginData = EstadoSancionesCuentaResDto(
+                            usuarioUuid = userUuid,
+                            estadoCuenta = "SUSPENDIDO",
+                            tieneSancionActiva = true,
+                            sancionActiva = UsuarioSancionResDto(
+                                tipoSancion = "TEMPORAL",
+                                motivo = authData.motivoSuspension,
+                                fechaFin = authData.fechaFinSuspension,
+                                activa = true
+                            )
+                        )
+                    } else if (tokenJwt.isNotEmpty()) {
                         val userRole = when {
                             roleFromResponse == "ADMIN" -> 99
                             roleFromResponse == "PASEADOR" || userTypeId == 2 -> 2
@@ -346,11 +375,25 @@ fun LoginContent(
                                 }
 
                                 Log.d("LOGIN_TEST", "Objeto response recibido: $apiResponse")
-                                val tokenJwt = apiResponse.response?.token ?: ""
-                                val userUuid = apiResponse.userUuid ?: apiResponse.response?.uuid ?: apiResponse.uuid ?: ""
+                                val authData = apiResponse.response
+                                val tokenJwt = authData?.token ?: ""
+                                val userUuid = apiResponse.userUuid ?: authData?.uuid ?: apiResponse.uuid ?: ""
                                 Log.d("LOGIN_TEST", "Token extraído: [$tokenJwt], UUID: [$userUuid]")
 
-                                if (tokenJwt.isNotEmpty()) {
+                                if (authData?.suspendido == true) {
+                                    isLoading = false
+                                    suspensionLoginData = EstadoSancionesCuentaResDto(
+                                        usuarioUuid = userUuid,
+                                        estadoCuenta = "SUSPENDIDO",
+                                        tieneSancionActiva = true,
+                                        sancionActiva = UsuarioSancionResDto(
+                                            tipoSancion = "TEMPORAL",
+                                            motivo = authData.motivoSuspension,
+                                            fechaFin = authData.fechaFinSuspension,
+                                            activa = true
+                                        )
+                                    )
+                                } else if (tokenJwt.isNotEmpty()) {
                                     val roleFromResponse = apiResponse.response?.role?.uppercase()
                                     val userTypeId = apiResponse.response?.userTypeId
                                     val userRole = when {

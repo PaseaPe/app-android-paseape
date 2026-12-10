@@ -58,6 +58,14 @@ class WalkerDashboardActivity : ComponentActivity() {
                             )
                         )
                     },
+                    onVerReputacionClick = {
+                        startActivity(
+                            Intent(
+                                this@WalkerDashboardActivity,
+                                MiReputacionPaseadorActivity::class.java
+                            )
+                        )
+                    },
                     onLogoutClick = { cerrarSesionYRedirigir() }
                 )
             }

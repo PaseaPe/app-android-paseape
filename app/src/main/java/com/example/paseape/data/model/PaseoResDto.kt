@@ -169,6 +169,7 @@ data class PageResponseDto<T>(
 )
 
 data class CancelarSolicitudReqDto(
+    @SerializedName("motivo_cancelacion_id") val motivoCancelacionId: Int? = null,
     @SerializedName("motivo") val motivo: String? = null
 )
 

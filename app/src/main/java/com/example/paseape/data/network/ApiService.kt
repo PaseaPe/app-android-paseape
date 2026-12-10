@@ -49,13 +49,33 @@ import com.example.paseape.data.model.CrearSolicitudInmediataReqDto
 import com.example.paseape.data.model.CrearSolicitudProgramadaReqDto
 import com.example.paseape.data.model.CancelarSolicitudReqDto
 import com.example.paseape.data.model.PageResponseDto
+import com.example.paseape.data.model.ResumenCalificacionesPaseadorResDto
 import com.example.paseape.data.model.RechazarSolicitudRequest
 import com.example.paseape.data.model.SolicitudPaseoRecorridoResDto
 import com.example.paseape.data.model.SolicitudPaseoResDto
 import com.example.paseape.data.model.UbicacionEnVivoResDto
+import com.example.paseape.data.model.CalificacionResDto
+import com.example.paseape.data.model.UsuarioSancionDto
+import com.example.paseape.data.model.ResumenSancionesUsuarioDto
+import com.example.paseape.data.model.RegistrarSancionReqDto
+import com.example.paseape.data.model.LevantarSancionReqDto
+import com.example.paseape.data.model.CatalogoItemDto
+import com.example.paseape.data.model.CatalogoReqDto
 import com.example.paseape.data.model.DigitalDocumentDto
 import com.example.paseape.data.model.DocumentUrlDto
+import com.example.paseape.data.model.EstadoSancionesCuentaResDto
+import com.example.paseape.data.model.RegistrarCalificacionReqDto
+import com.example.paseape.data.model.ReporteDetalleResDto
+import com.example.paseape.data.model.GestionarReporteReqDto
+import com.example.paseape.data.model.ReporteResumenResDto
+import com.example.paseape.data.model.SolicitudReportableResDto
+import com.example.paseape.data.model.AdministradorResDto
+import com.example.paseape.data.model.CodigoAdminReqDto
+import com.example.paseape.data.model.CodigoAdminResDto
+import com.example.paseape.data.model.CrearAdministradorReqDto
+import com.example.paseape.data.model.ValidarCodigoAdminResDto
 import okhttp3.MultipartBody
+import okhttp3.RequestBody
 import retrofit2.Response
 import retrofit2.http.DELETE
 import retrofit2.http.Headers
@@ -243,6 +263,83 @@ interface ApiService {
         @Body request: ActualizarVerificacionPaseadorRequest
     ): Response<GenericApiResponse>
 
+    // --- Sanciones de usuarios (HU40) ---
+
+    /** Historial paginado de sanciones de un usuario. */
+    @GET("admin/usuarios/{usuario_uuid}/sanciones")
+    suspend fun listarSancionesUsuario(
+        @Header("Authorization") token: String,
+        @Path("usuario_uuid") usuarioUuid: String,
+        @Query("page") page: Int = 0,
+        @Query("size") size: Int = 50
+    ): Response<ResponseDto<PageResponseDto<UsuarioSancionDto>>>
+
+    /** Aplica una sanción manual (TEMPORAL o PERMANENTE). */
+    @POST("admin/usuarios/{usuario_uuid}/sanciones")
+    suspend fun aplicarSancionUsuario(
+        @Header("Authorization") token: String,
+        @Path("usuario_uuid") usuarioUuid: String,
+        @Body request: RegistrarSancionReqDto
+    ): Response<ResponseDto<UsuarioSancionDto>>
+
+    /** Levanta (revisa) la sanción activa de un usuario. */
+    @PATCH("admin/sanciones/{sancion_uuid}/levantar")
+    suspend fun levantarSancionUsuario(
+        @Header("Authorization") token: String,
+        @Path("sancion_uuid") sancionUuid: String,
+        @Body request: LevantarSancionReqDto
+    ): Response<ResponseDto<UsuarioSancionDto>>
+
+    /**
+     * Puntos vigentes y penalidades de un usuario (HU40). Pendiente de que el
+     * backend lo exponga: la app ya queda cableada para usarlo en cuanto exista.
+     */
+    @GET("admin/usuarios/{usuario_uuid}/sanciones/resumen")
+    suspend fun resumenSancionesUsuario(
+        @Header("Authorization") token: String,
+        @Path("usuario_uuid") usuarioUuid: String
+    ): Response<ResponseDto<ResumenSancionesUsuarioDto>>
+
+    // --- Catálogos maestros (HU41–HU44) ---
+
+    /** Lista un catálogo (`distritos`, `tipos-mascota`, `razas`, ...). */
+    @GET("catalogos/{recurso}")
+    suspend fun listarCatalogo(
+        @Header("Authorization") token: String,
+        @Path("recurso") recurso: String,
+        @Query("estado") estado: Int? = null
+    ): Response<ResponseDto<List<CatalogoItemDto>>>
+
+    @POST("catalogos/{recurso}")
+    suspend fun crearCatalogo(
+        @Header("Authorization") token: String,
+        @Path("recurso") recurso: String,
+        @Body request: CatalogoReqDto
+    ): Response<ResponseDto<CatalogoItemDto>>
+
+    @PUT("catalogos/{recurso}/{uuid}")
+    suspend fun actualizarCatalogo(
+        @Header("Authorization") token: String,
+        @Path("recurso") recurso: String,
+        @Path("uuid") uuid: String,
+        @Body request: CatalogoReqDto
+    ): Response<ResponseDto<CatalogoItemDto>>
+
+    /** Borrado lógico (estado = 0). El backend lo usa como "Desactivar". */
+    @DELETE("catalogos/{recurso}/{uuid}")
+    suspend fun eliminarCatalogo(
+        @Header("Authorization") token: String,
+        @Path("recurso") recurso: String,
+        @Path("uuid") uuid: String
+    ): Response<ResponseDto<CatalogoItemDto>>
+
+    @PATCH("catalogos/{recurso}/{uuid}/activar")
+    suspend fun activarCatalogo(
+        @Header("Authorization") token: String,
+        @Path("recurso") recurso: String,
+        @Path("uuid") uuid: String
+    ): Response<ResponseDto<CatalogoItemDto>>
+
     // Solicitud inmediata (HU15 - Modalidad Tipo Taxi / InDrive)
     @POST("cliente/solicitudes/inmediata")
     suspend fun crearSolicitudInmediata(
@@ -407,6 +504,20 @@ interface ApiService {
         @Body request: CancelarSolicitudReqDto = CancelarSolicitudReqDto()
     ): Response<ResponseDto<SolicitudPaseoResDto>>
 
+    // --- REPUTACIÓN DEL PASEADOR (HU34) ---
+
+    /**
+     * Panel privado de reputación del paseador autenticado: promedio y totales
+     * ya calculados por el backend (O(1)) más la paginación de opiniones visibles
+     * ordenadas de la más reciente a la más antigua. Las fechas llegan en hora Lima.
+     */
+    @GET("calificaciones/paseador")
+    suspend fun obtenerMisCalificaciones(
+        @Header("Authorization") token: String,
+        @Query("page") page: Int = 0,
+        @Query("size") size: Int = 10
+    ): Response<ResponseDto<ResumenCalificacionesPaseadorResDto>>
+
     // --- DOCUMENTOS DIGITALES (antecedentes policiales / penales) ---
 
     /**
@@ -464,5 +575,107 @@ interface ApiService {
         @Path("mascotaUuid") mascotaUuid: String,
         @Part file: MultipartBody.Part
     ): Response<ResponseDto<DocumentUrlDto>>
+
+    // --- SPRINT 4: CALIFICACIONES Y OPINIONES ---
+
+    @POST("calificaciones/solicitudes/{uuid}")
+    suspend fun registrarCalificacion(
+        @Header("Authorization") token: String,
+        @Path("uuid") solicitudUuid: String,
+        @Body body: RegistrarCalificacionReqDto
+    ): Response<ResponseDto<CalificacionResDto>>
+
+    @GET("calificaciones/paseadores/{uuid}")
+    suspend fun obtenerCalificacionesPaseadorPublico(
+        @Header("Authorization") token: String,
+        @Path("uuid") paseadorUuid: String,
+        @Query("page") page: Int = 0,
+        @Query("size") size: Int = 10
+    ): Response<ResponseDto<ResumenCalificacionesPaseadorResDto>>
+
+    // --- SPRINT 4: MI CUENTA / SANCIONES Y PUNTOS ---
+
+    @GET("mi-cuenta/estado-sanciones")
+    suspend fun obtenerMiEstadoSanciones(
+        @Header("Authorization") token: String
+    ): Response<ResponseDto<EstadoSancionesCuentaResDto>>
+
+    // --- SPRINT 4: REPORTES DE INCIDENCIAS ---
+
+    @GET("reportes")
+    suspend fun listarMisReportes(
+        @Header("Authorization") token: String,
+        @Query("estado_id") estadoId: Int? = null,
+        @Query("page") page: Int = 0,
+        @Query("size") size: Int = 20
+    ): Response<ResponseDto<PageResponseDto<ReporteResumenResDto>>>
+
+    @GET("reportes/{uuid}")
+    suspend fun obtenerMiDetalleReporte(
+        @Header("Authorization") token: String,
+        @Path("uuid") uuid: String
+    ): Response<ResponseDto<ReporteDetalleResDto>>
+
+    @GET("reportes/solicitudes-disponibles")
+    suspend fun listarSolicitudesReportables(
+        @Header("Authorization") token: String
+    ): Response<ResponseDto<List<SolicitudReportableResDto>>>
+
+    @Multipart
+    @POST("reportes")
+    suspend fun crearReporte(
+        @Header("Authorization") token: String,
+        @Part("data") data: RequestBody,
+        @Part evidencias: List<MultipartBody.Part> = emptyList()
+    ): Response<ResponseDto<ReporteDetalleResDto>>
+
+    // --- SPRINT 4: BANDEJA Y GESTIÓN DE REPORTES (ADMIN, HU37) ---
+
+    @GET("admin/reportes")
+    suspend fun listarReportesAdmin(
+        @Header("Authorization") token: String,
+        @Query("estado_id") estadoId: Int? = null,
+        @Query("categoria_id") categoriaId: Int? = null,
+        @Query("fecha_desde") fechaDesde: String? = null,
+        @Query("fecha_hasta") fechaHasta: String? = null,
+        @Query("page") page: Int = 0,
+        @Query("size") size: Int = 50
+    ): Response<ResponseDto<PageResponseDto<ReporteResumenResDto>>>
+
+    @GET("admin/reportes/{uuid}")
+    suspend fun obtenerDetalleReporteAdmin(
+        @Header("Authorization") token: String,
+        @Path("uuid") uuid: String
+    ): Response<ResponseDto<ReporteDetalleResDto>>
+
+    @PATCH("admin/reportes/{uuid}/gestionar")
+    suspend fun gestionarReporteAdmin(
+        @Header("Authorization") token: String,
+        @Path("uuid") uuid: String,
+        @Body request: GestionarReporteReqDto
+    ): Response<ResponseDto<ReporteDetalleResDto>>
+
+    // --- SPRINT 4: CÓDIGO DE ACCESO Y REGISTRO DE ADMINISTRADORES ---
+
+    @POST("admin/codigo/validar")
+    suspend fun validarCodigoAdmin(
+        @Body request: CodigoAdminReqDto
+    ): Response<ResponseDto<ValidarCodigoAdminResDto>>
+
+    @GET("admin/codigo")
+    suspend fun obtenerCodigoAdmin(
+        @Header("Authorization") token: String
+    ): Response<ResponseDto<CodigoAdminResDto>>
+
+    @PATCH("admin/codigo")
+    suspend fun actualizarCodigoAdmin(
+        @Header("Authorization") token: String,
+        @Body request: CodigoAdminReqDto
+    ): Response<ResponseDto<CodigoAdminResDto>>
+
+    @POST("admin/administradores")
+    suspend fun crearAdministrador(
+        @Body request: CrearAdministradorReqDto
+    ): Response<ResponseDto<AdministradorResDto>>
 
 }

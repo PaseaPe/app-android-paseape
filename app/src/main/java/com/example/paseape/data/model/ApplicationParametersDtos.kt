@@ -18,7 +18,18 @@ data class ApplicationParametersData(
     @SerializedName("tamanos_mascota") val tamanosMascota: List<TamanoMascotaParamDto>? = null,
     @SerializedName("niveles_energia") val nivelesEnergia: List<NivelEnergiaParamDto>? = null,
     @SerializedName("dias_semana") val diasSemana: List<DiaSemanaParamDto>? = null,
-    @SerializedName("bloques_horario") val bloquesHorario: List<BloqueHorarioParamDto>? = null
+    @SerializedName("bloques_horario") val bloquesHorario: List<BloqueHorarioParamDto>? = null,
+    @SerializedName("motivos_cancelacion") val motivosCancelacion: List<TipoMotivoCancelacionParamDto>? = null,
+    @SerializedName("categorias_reporte") val categoriasReporte: List<CategoriaReporteParamDto>? = null
+)
+
+data class CategoriaReporteParamDto(
+    @SerializedName("id") val id: Int,
+    @SerializedName("uuid") val uuid: String? = null,
+    @SerializedName("descripcion") val descripcion: String,
+    @SerializedName("detalle") val detalle: String? = null,
+    @SerializedName("requiere_paseo") val requierePaseo: Boolean? = false,
+    @SerializedName("prioridad_sugerida") val prioridadSugerida: String? = null
 )
 
 data class DistritoParamDto(
@@ -83,6 +94,18 @@ data class BloqueHorarioParamDto(
     @SerializedName("id") val id: Int,
     @SerializedName("uuid") val uuid: String? = null,
     @SerializedName("descripcion") val descripcion: String
+)
+
+/**
+ * Ítem del catálogo de motivos de cancelación parametrizados (Sprint 4, V2.3.1).
+ * `rol_aplicable` puede ser CLIENTE, PASEADOR o AMBOS.
+ */
+data class TipoMotivoCancelacionParamDto(
+    @SerializedName("id") val id: Int,
+    @SerializedName("uuid") val uuid: String? = null,
+    @SerializedName("descripcion") val descripcion: String,
+    @SerializedName("rol_aplicable") val rolAplicable: String? = null,
+    @SerializedName("requiere_comentario") val requiereComentario: Boolean? = null
 )
 
 data class RazasResponse(

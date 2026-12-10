@@ -79,6 +79,18 @@ fun RegisterScreen(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     var googleLoading by remember { mutableStateOf(false) }
+    var mostrarRegistroAdmin by remember { mutableStateOf(false) }
+
+    if (mostrarRegistroAdmin) {
+        AdminRegistroScreen(
+            onBackClick = { mostrarRegistroAdmin = false },
+            onRegistroExitoso = {
+                mostrarRegistroAdmin = false
+                onLoginClick()
+            }
+        )
+        return
+    }
 
     LaunchedEffect(uiState.registroExitoso) {
         if (uiState.registroExitoso) {
@@ -220,6 +232,7 @@ fun RegisterScreen(
                 uiState = uiState,
                 viewModel = viewModel,
                 onLoginClick = onLoginClick,
+                onRegistroAdminClick = { mostrarRegistroAdmin = true },
                 googleLoading = googleLoading,
                 onGoogleClick = { launchGoogleRegisterFlow() },
                 onSiguiente = {
@@ -243,6 +256,7 @@ private fun Paso1(
     uiState: RegisterUiState,
     viewModel: RegisterViewModel,
     onLoginClick: () -> Unit,
+    onRegistroAdminClick: () -> Unit,
     googleLoading: Boolean,
     onGoogleClick: () -> Unit,
     onSiguiente: () -> Unit
@@ -468,6 +482,17 @@ private fun Paso1(
             fontSize = 14.sp
         )
     }
+
+    Spacer(modifier = Modifier.height(6.dp))
+
+    Text(
+        text = "Registro de administrador",
+        color = Color(0xFF94A3B8),
+        fontSize = 11.sp,
+        modifier = Modifier
+            .clickable(onClick = onRegistroAdminClick)
+            .padding(vertical = 4.dp, horizontal = 8.dp)
+    )
 }
 
 @Composable
