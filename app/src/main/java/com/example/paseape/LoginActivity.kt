@@ -147,6 +147,22 @@ fun LoginContent(
             .commit()
     }
 
+    fun resolveUserRole(
+        roleFromResponse: String?,
+        userTypeId: Int?,
+        email: String? = null
+    ): Int {
+        val normalizedRole = roleFromResponse?.trim()?.uppercase()
+        return when {
+            normalizedRole == "ADMIN" ||
+                normalizedRole == "ADMINISTRADOR" ||
+                userTypeId == 3 ||
+                email?.contains("admin", ignoreCase = true) == true -> 99
+            normalizedRole == "PASEADOR" || userTypeId == 2 -> 2
+            else -> 1
+        }
+    }
+
     fun launchGoogleLoginFlow() {
         if (isLoading) return
         isLoading = true
@@ -204,11 +220,10 @@ fun LoginContent(
                             )
                         )
                     } else if (tokenJwt.isNotEmpty()) {
-                        val userRole = when {
-                            roleFromResponse == "ADMIN" -> 99
-                            roleFromResponse == "PASEADOR" || userTypeId == 2 -> 2
-                            else -> 1
-                        }
+                        val userRole = resolveUserRole(
+                            roleFromResponse = roleFromResponse,
+                            userTypeId = userTypeId
+                        )
 
                         guardarSesionLocal(
                             tokenJwt = tokenJwt,
@@ -396,11 +411,11 @@ fun LoginContent(
                                 } else if (tokenJwt.isNotEmpty()) {
                                     val roleFromResponse = apiResponse.response?.role?.uppercase()
                                     val userTypeId = apiResponse.response?.userTypeId
-                                    val userRole = when {
-                                        trimmedEmail.contains("admin") || roleFromResponse == "ADMIN" -> 99
-                                        roleFromResponse == "PASEADOR" || userTypeId == 2 -> 2
-                                        else -> 1
-                                    }
+                                    val userRole = resolveUserRole(
+                                        roleFromResponse = roleFromResponse,
+                                        userTypeId = userTypeId,
+                                        email = trimmedEmail
+                                    )
 
                                     guardarSesionLocal(
                                         tokenJwt = tokenJwt,
