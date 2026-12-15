@@ -725,9 +725,9 @@ class RegisterViewModel : ViewModel() {
     }
 
     private fun resolverRol(response: GoogleAuthResponse): Int {
-        val role = response.effectiveRole?.uppercase()
+        val role = response.effectiveRole?.trim()?.uppercase()
         return when {
-            role == "ADMIN" -> 99
+            role == "ADMIN" || role == "ADMINISTRADOR" || response.effectiveUserTypeId == 3 -> 99
             role == "PASEADOR" || response.effectiveUserTypeId == TIPO_USUARIO_PASEADOR ->
                 TIPO_USUARIO_PASEADOR
             else -> TIPO_USUARIO_CLIENTE
